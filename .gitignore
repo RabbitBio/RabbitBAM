@@ -13,6 +13,7 @@ resources/
 # Auxiliary manuscript material
 /overleaf/others/
 /overleaf/SWBAM/figs/
+/overleaf/SWBAM/tmp/
 
 # Common build artifacts
 build*/

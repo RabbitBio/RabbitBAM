@@ -26,48 +26,38 @@
 
 \newcommand{\tsc}[1]{\textsuperscript{#1}}
 \hyphenation{op-tical net-works semi-conduc-tor IEEE-Xplore}
-% updated with editorial comments 11/11/2026
+% updated with editorial comments 18/11/2026
 
 \begin{document}
 
-%\title{SWBAM: A Sclable Framework for Distributed BAM/SAM Processing on the Sunway Heterogeneous Many-Core Architecture}
 \title{SWBAM: Fast and Scalable BAM/SAM File Manipulation on the Sunway Architecture}
 
 \author{\IEEEauthorblockN{Zhisong Wang\tsc{1}\quad Zekun Yin\tsc{1,*}\quad Lifeng Yan\tsc{1} \quad Tong Zhang\tsc{1}\quad Yijie Gao\tsc{1}\\ 
-\quad Guiliang Ma\tsc{1}\quad Xiaohui Duan\tsc{1}\quad Weiguo Liu\tsc{1,*}}\\
+\quad Guiliang Ma\tsc{1}\quad Xiaohui Duan\tsc{1}\quad Bertil Schmidt\tsc{2}\quad Weiguo Liu\tsc{1,*}}\\
 \IEEEauthorblockA{
     1. School of Software, Shandong University, Jinan, China\\
     \{zhisong.wang, lifeng.yan, tong.z, yijie.gao, guiliang.ma\}@mail.sdu.edu.cn\\
     \{zekun.yin, sunrise.duan, weiguo.liu\}@sdu.edu.cn\\
+    2. Institute for Computer Science, Johannes Gutenberg University, Mainz, Germany\\
+    bertil.schmidt@uni-mainz.de\\
     *. Corresponding author
 }}
 
 \maketitle
 
 \begin{abstract}
-% BAM/SAM file manipulation is an essential part of high-throughput sequencing workflows, imposing substantial computational and I/O demands. 
-% Although the Sunway heterogeneous many-core architecture offers substantial potential for accelerating BAM/SAM manipulation, dedicated libraries and applications are lacking.
-BAM/SAM file manipulation is an essential component of high-throughput sequencing data analysis. 
+BAM/SAM file manipulation is an essential component of high-throughput sequencing data analysis.
 The continued growth of sequencing datasets increases the computational and I/O demands of these operations, making efficient and scalable processing increasingly challenging. 
 Although the Sunway heterogeneous many-core architecture offers substantial computational resources for accelerating BAM/SAM processing, dedicated libraries and applications that exploit this architecture remain lacking.
-% SWBAM provides four reusable pipelines for BAM/SAM reading and writing, with optimized CPE kernels for BGZF compression, decompression, record parsing, and serialization. 
-% The library provides a set of general-purpose components for BAM/SAM processing, including I/O components for input partitioning and distributed output, as well as four MPE–CPE pipelines for efficient reading and writing.
 We present SWBAM, a library and application suite for fast and scalable BAM/SAM manipulation on the Sunway heterogeneous many-core architecture. 
-The library provides a set of general-purpose components for BAM/SAM processing, including I/O components for input partitioning and distributed output, as well as four reusable MPE–CPE pipelines for batch-oriented BAM/SAM reading and writing.
-% By combining record-level kernel fusion with block-level pipeline composition, SWBAM reduces scheduling overhead and intermediate data movement. 
-% Building on this library, SWBAM implements streaming operations for statistics, filtering, and format conversion, together with distributed operations for coordinate sorting, QNAME collation, fixmate, and duplicate marking. 
-% The four distributed operations are further integrated into a complete deduplication workflow.
-Building on this library, SWBAM implements both rank-local BAM/SAM operations and operations requiring global ordering or cross-rank coordination. 
-The latter are integrated into an end-to-end deduplication workflow.
-% Experiments on three human and mouse sequencing datasets demonstrate 90\%–96\% processing-phase parallel efficiency for BAM I/O when scaling from one to twelve core groups (CGs). 
-% Compared with SAMtools on a 128-core x86 server, SWBAM running on one Sunway node achieves 2.80–5.62× speedups for streaming operations, 1.28–3.52× for distributed operations, and 2.37–3.05× for the complete deduplication workflow. 
-% Experiments on three human and mouse sequencing datasets demonstrate 90\%–96\% parallel efficiency for BAM I/O across 1–12 CGs, with speedups of 2.80–5.62$\times$ for streaming operations, 1.28–3.52$\times$ for distributed operations, and 2.37–3.05$\times$ for the complete workflow over SAMtools on a 128-core x86 server.
-% Experiments on three human and mouse sequencing datasets show 90\%--96\% parallel efficiency during BAM I/O processing when scaling from 1 to 12 CGs.
-% Experiments on three human and mouse sequencing datasets show 90\%--96\% parallel efficiency for the processing interval, excluding MPI initialization and finalization, when scaling from 1 to 12 CGs.
-The SWBAM BAM I/O library achieves 90\%--96\% parallel efficiency across three human and mouse sequencing datasets when scaling from 1 to 12 CGs, measured over the processing interval excluding MPI initialization and finalization.
-Compared with SAMtools on a 128-core x86 server, SWBAM using six CGs on a single Sunway node achieves end-to-end speedups of 1.03--4.61$\times$ and 1.33--3.32$\times$ for these two classes of operations, respectively, and 2.27--2.70$\times$ for the complete deduplication workflow.
-% These results demonstrate SWBAM's effectiveness in accelerating diverse BAM/SAM operations on the Sunway architecture.
+The library provides reusable components for input partitioning and distributed output, together with four batch-based MPE–CPE pipelines for BAM/SAM reading and writing. 
+These pipelines overlap MPE-side I/O with CPE computation and employ fused CPE kernels to reduce scheduling overhead and intermediate data movement. 
+Building on this library, SWBAM supports statistics, filtering, and format conversion, as well as MPI-based algorithms for coordinate sorting, QNAME collation, mate-information updating, and duplicate marking. 
+The four MPI-based operations are further integrated into a complete deduplication workflow. 
+The SWBAM BAM I/O library achieves 90\%--96\% parallel efficiency across three human and mouse sequencing datasets when scaling from 1 to 12 core groups (CGs).
+Compared with SAMtools on a 128-core x86 server, SWBAM using six CGs on a single Sunway node achieves speedups of 1.03–4.61$\times$ for statistics, filtering, and format conversion, 1.33–3.32$\times$ for the four MPI-based operations, and 2.27–2.70$\times$ for the complete deduplication workflow. 
 SWBAM is freely available at \url{https://github.com/WWWZZSS/SWBAM}.
+
 \end{abstract}
 
 \begin{IEEEkeywords}
@@ -75,74 +65,62 @@ BAM/SAM processing, heterogeneous many-core architecture, Sunway, distributed pr
 \end{IEEEkeywords}
 
 \section{Introduction}
-%背景 -> 相关工作及局限 -> sunway架构和优势 -> 挑战实现和贡献 √
-The rapid growth of high-throughput sequencing data has continuously increased the computational and I/O demands of genomic data analysis~\cite{amarasinghe2020opportunities,goodwin2016coming,schmidt2017ngs}. Following sequence alignment, the resulting data are commonly stored in the SAM (Sequence Alignment/Map) or its binary counterpart BAM (Binary Alignment/Map) format~\cite{li2009samtools}. 
-These files undergo a series of processing operations, including statistics, filtering, format conversion, sorting, mate information updating, and duplicate marking, before being used in downstream analyses such as variant calling. 
+%背景 -> 相关工作 -> sunway架构 -> 挑战实现和贡献
+The rapid growth of high-throughput sequencing data has increased the computational and I/O demands of genomic data analysis~\cite{amarasinghe2020opportunities,goodwin2016coming,schmidt2017ngs}. 
+Following sequence alignment, the resulting alignment records are commonly stored in the SAM (Sequence Alignment/Map) format or its binary counterpart, BAM (Binary Alignment/Map)~\cite{li2009samtools}. 
+These files undergo a series of processing operations, including statistical analysis, filtering, format conversion, sorting, mate-field updating, and duplicate marking, before being used in downstream analyses such as variant calling. 
 In typical analysis workflows, large BAM files may therefore be read, reorganized, and rewritten multiple times. 
-As sequencing datasets continue to grow, efficient BAM and SAM processing has become increasingly important for maintaining the throughput of large-scale genomic analysis.
+Efficient BAM/SAM processing is consequently important for maintaining the throughput of large-scale genomic analysis.
 
-SAMtools and HTSlib provide widely used software infrastructure for BAM and SAM processing, supporting operations such as format conversion, sorting, indexing, and duplicate marking~\cite{danecek2021samtools,bonfield2021htslib}. 
-Several tools have further improved the performance of specific BAM operations. 
-Sambamba employs multithreaded processing for common alignment-file operations~\cite{tarasov2015sambamba}, while quickBAM provides parallel access to sorted and indexed BAM files~\cite{pitman2023quickbam}. 
-RabbitBAM focuses on general BAM I/O on multicore CPU platforms and improves parallel efficiency through pre-parsing, parallel parsing, memory pools, and lock-free queues~\cite{yan2025rabbitbam}. These efforts demonstrate the potential of parallel processing for accelerating BAM operations. 
-However, existing approaches do not directly address the efficient exploitation of heterogeneous many-core architectures or the coordinated execution of diverse BAM operations across distributed processing units.
+SAMtools and HTSlib form widely used software infrastructure for BAM/SAM processing. 
+SAMtools provides utilities for operations such as format conversion, sorting, indexing, and duplicate marking, while HTSlib provides the underlying library support for alignment-file I/O~\cite{danecek2021samtools,bonfield2021htslib}. 
+Several tools have targeted the acceleration of specific BAM operations. Sambamba employs multithreaded processing for common alignment-file operations~\cite{tarasov2015sambamba}, while quickBAM provides parallel access to sorted and indexed BAM files~\cite{pitman2023quickbam}. 
+RabbitBAM focuses on general-purpose BAM I/O on multicore CPU platforms and improves parallel processing through pre-parsing, parallel parsing, memory pools, and lock-free queues~\cite{yan2025rabbitbam}. 
+These efforts demonstrate the potential of parallel processing for accelerating BAM operations.
+However, these tools do not directly address how to exploit heterogeneous many-core architectures or coordinate BAM operations that require global ordering and cross-rank state management.
 
-The next-generation Sunway platform offers substantial computational resources through its heterogeneous many-core architecture. 
-The SW26010-Pro processor consists of multiple Core Groups (CGs), each integrating one Management Processing Element (MPE) and 64 Compute Processing Elements (CPEs). 
+The Sunway SW26010-Pro processor adopts a heterogeneous many-core architecture and comprises multiple Core Groups (CGs), each containing one Management Processing Element (MPE) and 64 Compute Processing Elements (CPEs). 
 The CPEs are organized into an 8 $\times$ 8 array, with each CPE equipped with 256 KB of Local Data Memory (LDM). 
-Hardware-supported Direct Memory Access (DMA) facilitates data transfers between the MPE and CPEs, while Remote Memory Access (RMA) enables efficient data exchange among CPEs~\cite{zhu2021sunway}. 
-This architecture provides complementary opportunities for parallelism: the CPE array can accelerate computation-intensive operations such as Blocked GNU Zip Format (BGZF) decompression, record parsing, serialization, and compression, while DMA-based data movement supports batch-oriented execution between MPE main memory and CPE local memories. 
+Hardware-supported Direct Memory Access (DMA) facilitates data transfers between the MPE and CPEs, while Remote Memory Access (RMA) enables data exchange among CPEs~\cite{zhu2021sunway}. 
+This architecture exposes complementary forms of parallelism: the CPE array can accelerate computation-intensive operations such as Blocked GNU Zip Format (BGZF) decompression, record parsing, serialization, and compression, while DMA supports batch-oriented data transfers between MPE main memory and CPE local memories. 
 Furthermore, multiple CGs can cooperate through MPI, providing a basis for distributed processing of large BAM datasets. 
-Previous applications, including SWQC and SWBWA, have demonstrated the effectiveness of redesigning bioinformatics workflows to exploit CPE-level parallelism and MPE-CPE cooperation on this architecture~\cite{yan2025swqc,yan2026swbwa}. 
-Nevertheless, efficiently supporting general BAM processing remains challenging because it involves not only data-parallel I/O operations but also application-specific dependencies and coordination across distributed processes.
+Previous applications, including SWQC and SWBWA, have demonstrated the effectiveness of CPE-level parallelism and MPE-CPE cooperation in bioinformatics applications on this architecture~\cite{yan2025swqc,yan2026swbwa}. 
+Nevertheless, general-purpose BAM/SAM processing remains challenging because it involves not only data-parallel I/O operations but also operation-specific dependencies and coordination across MPI ranks.
 
-Efficient BAM processing on Sunway faces three main challenges.
-First, conventional BAM libraries expose record-oriented interfaces, whereas fine-grained CPE task dispatch introduces excessive scheduling and synchronization overhead. Efficient execution therefore requires batch-level parallelism and coordinated MPE-CPE execution.
-Second, distributed processing requires scalable input partitioning and output organization, enabling MPI ranks to process assigned input regions and collectively produce globally valid outputs without gathering all record payloads on a single rank.
-Third, BAM operations exhibit different data dependencies: statistics and filtering are largely batch-independent, whereas sorting requires global ordering, collation and fixmate involve QNAME-based grouping, and duplicate marking requires coordinate-ordered state management across batches and ranks.
-These differences make a unified parallelization strategy difficult.
-To address these challenges, we develop SWBAM, a high-performance BAM/SAM processing framework for the Sunway many-core platform.
-SWBAM provides four batch-based MPE-CPE pipelines for BAM/SAM reading and writing, together with reusable I/O, batch management, scheduling, and output components.
-It also provides optimized CPE kernels for BGZF compression and decompression, BAM/SAM parsing and formatting, and record serialization.
-A key design principle is to combine pipeline flexibility at batch boundaries with efficient record-level execution: pipelines are composed at the batch level, while performance-critical record operations are statically fused within CPE kernels.
-For example, BGZF decompression, BAM parsing, and record-level statistics or filtering can be performed within a single CPE launch, avoiding per-record runtime operator dispatch and unnecessary intermediate processing.
-MPE-side batch processing connects these pipelines to support different input-output combinations.
-On top of this library, we implement streaming operations, including statistics, filtering, and BAM/SAM conversion, as well as distributed applications for coordinate sorting, collation, fixmate, and duplicate marking.
-These applications incorporate operation-specific data redistribution and cross-rank coordination.
-In particular, duplicate marking adopts a one-pass coordinate-streaming algorithm with a sliding window, boundary handling, and incremental output.
-The distributed applications are further integrated into a complete four-stage deduplication workflow.
+Efficient BAM/SAM processing on Sunway presents two main challenges.
+First, conventional record-oriented processing must be adapted to the heterogeneous MPE--CPE architecture without excessive scheduling and data movement overhead.
+Second, BAM operations exhibit diverse data dependencies, requiring global data reorganization or cross-rank coordination for operations such as sorting, collation, and duplicate marking.
 
-The main contributions of this work are as follows:
+To address these challenges, we develop SWBAM, a library and application suite for fast and scalable BAM/SAM processing on Sunway.
+The library provides reusable I/O and parallel execution components, while the applications implement operation-specific algorithms.
+The main contributions are as follows:
 \begin{itemize}
-    \item We design the SWBAM library, a reusable BAM/SAM processing framework for the heterogeneous Sunway many-core architecture, providing four batch-based MPE-CPE pipelines and common processing components.
-    \item We develop optimized CPE kernels and a batch-oriented execution model that combines pipeline composition with static fusion of record-level operations, reducing fine-grained scheduling and intermediate processing overhead.
-    \item We implement distributed BAM applications, including coordinate sorting, collation, fixmate, and duplicate marking, and integrate them into a complete deduplication workflow. We evaluate the framework at the library, application, and workflow levels on the Sunway platform.
+    \item We design a reusable BAM/SAM processing library with distributed input partitioning, output assembly, and four batch-based MPE-CPE pipelines for BAM/SAM reading and writing, providing common infrastructure for diverse BAM/SAM operations.
+    \item We develop an architecture-aware execution scheme that overlaps MPE-side I/O with CPE computation and combines batch-level pipeline composition with record-level kernel fusion to reduce scheduling and intermediate data movement overhead.
+    \item We develop operation-specific parallel algorithms for coordinate sorting, QNAME collation, mate-information updating, and duplicate marking, addressing their distinct requirements for data redistribution and cross-rank coordination. These operations are integrated into a complete four-stage deduplication workflow.
 \end{itemize}
 
 \section{Methods}
 \subsection{Overview}
-% 总体介绍+库的介绍 -> app的介绍 -> overview图 √
-As shown in Fig.~\ref{fig:swbam_overview}, SWBAM consists of a library and a set of applications that use its components.
-The library provides common BAM/SAM I/O components for input partitioning and distributed output.
-It also provides four batch-based pipelines for BAM reading, BAM writing, SAM reading, and SAM writing.
-These pipelines use buffer reuse and double buffering to coordinate MPE--CPE execution.
-MPE-side batch post-processing connects processing stages, while batch-level operators define task-specific operations.
-Where appropriate, record-level operations are combined within CPE kernels.
-CPE kernel optimizations further reduce allocation and data movement overhead in BGZF compression and decompression, BAM/SAM parsing and formatting, and record serialization.
-These optimizations include codec reuse, reusable record buffers, and fused processing.
+%总述+库相关的介绍 -> app侧的介绍
+As shown in Fig.~\ref{fig:swbam_overview}, SWBAM consists of a reusable BAM/SAM processing library and a set of applications built on it.
+The library provides common components for distributed input and output, together with four batch-based MPE--CPE pipelines for BAM/SAM reading and writing.
+Applications construct operation-specific processing flows by composing the appropriate read and write pipelines with corresponding processing operations, supporting statistics, filtering, format conversion, and more complex BAM manipulation.
+Within these processing flows, CPE kernels perform record-level operations, while MPE-side operators handle batch results and connect processing stages.
+Applications requiring global ordering or cross-rank coordination implement the corresponding algorithms using these shared components.
+The MPE manages I/O and batch execution, while the CPEs perform parallel data processing.
 
-SWBAM applications reuse the library's components and implement algorithms for their specific data dependencies.
-Streaming applications combine the relevant pipelines and operators for statistics, filtering, and BAM/SAM conversion.
-The distributed applications build on the shared BAM read/write pipelines, using operation-specific algorithms and MPI communication to redistribute and reorder records and coordinate state across ranks.
-Sorting and collation redistribute records by coordinate and QNAME, respectively.
-Fixmate processes QNAME groups across batch and rank boundaries, while duplicate marking maintains a coordinate-ordered candidate window and coordinates duplicate decisions across ranks.
-These operations are combined into a four-stage deduplication workflow: collation, fixmate, coordinate sorting, and duplicate marking.
+SWBAM applications differ in their data dependencies.
+Statistics, filtering, and format conversion operate primarily on rank-local data, whereas distributed operations require additional data redistribution or cross-rank coordination.
+Sorting redistributes records by coordinate, and collation groups records by QNAME.
+Fixmate processes QNAME groups across batch and rank boundaries, while duplicate marking maintains coordinate-ordered candidate states and coordinates duplicate decisions across ranks.
+These four distributed operations are integrated into a deduplication workflow consisting of collation, fixmate, coordinate sorting, and duplicate marking.
 
 \begin{figure*}[!t]
 \centering
 \includegraphics[width=\textwidth]{figs/swbam_overview_v2.pdf}
 \caption{Overview of SWBAM.
-The library provides distributed BAM/SAM I/O, four batch-based MPE-CPE pipelines, and reusable CPE kernels.
+The library provides distributed BAM/SAM I/O, four batch-based MPE--CPE pipelines, and reusable CPE kernels.
 The execution view shows read-side double buffering and block-parallel processing within one core group.
 Applications use these components for streaming operations, distributed algorithms, and a four-stage deduplication workflow with intermediate BAM files.
 The shared I/O symbol indicates shared I/O functionality, not in-place updates.
@@ -150,110 +128,109 @@ Timings and data sizes are schematic.}
 \label{fig:swbam_overview}
 \end{figure*}
 
+
 \subsection{SWBAM Library Design}
 \subsubsection{BAM/SAM input and output}
-%总结+分布式输入 → 分布式输出 √
-SWBAM provides reusable BAM/SAM I/O components so that applications do not need to implement data access separately.
-Applications can use the same processing pipelines with different I/O methods.
-For BAM input, SWBAM divides BGZF blocks into contiguous ranges and assigns each range to an MPI rank.
-The root rank scans the data region and builds an ordered index of block offsets and compressed sizes.
-It reads compressed data into an 8-MiB buffer and examines successive BGZF headers in memory, reducing small file reads during block-boundary detection.
-The root rank then broadcasts the index to all ranks.
-The blocks are divided into contiguous ranges with approximately equal block counts.
-During processing, each rank reads only its assigned blocks through POSIX or MPI-IO.
-Within each contiguous batch, the BGZF blocks are read directly into separate destination buffers for CPE processing.
-The POSIX path uses \texttt{preadv} to read a contiguous file region into a list of buffers.
-The MPI-IO path uses a derived datatype to place each block in its corresponding destination buffer.
-Both paths avoid an intermediate buffer and the subsequent copy of individual blocks.
-For SAM input, SWBAM divides the text after the header into approximately equal byte ranges.
-It adjusts partition boundaries to line ends so that each record remains intact within a single rank.
-Each rank reads its assigned range through POSIX or MPI-IO.
+%总述+BAM/SAM输入 -> BAM/SAM输出
+SWBAM provides reusable BAM/SAM I/O components, allowing applications to share common data access mechanisms.
+For BAM input, the root rank scans the BGZF data region and constructs an ordered index of block offsets and compressed sizes.
+It reads compressed data into an 8-MiB buffer and scans successive BGZF headers in memory to reduce small file reads during block-boundary detection.
+The index is then broadcast to all ranks, and contiguous block ranges with approximately equal block counts are assigned to individual ranks.
+Each rank reads its assigned BGZF blocks using POSIX I/O or MPI-IO, placing the compressed blocks directly into separate buffers for CPE processing.
+The POSIX path uses \texttt{preadv} to read a contiguous file region into multiple buffers, while the MPI-IO path uses a derived datatype to place blocks into their corresponding buffers.
+Both approaches avoid intermediate block copies.
+For SAM input, SWBAM partitions the text following the header into approximately equal byte ranges and adjusts partition boundaries to line endings to preserve complete records.
+Each rank then reads its assigned range using POSIX I/O or MPI-IO.
 
-SWBAM writes distributed output in two stages because each rank produces a different amount of data.
+For distributed output, SWBAM adopts a two-stage approach to accommodate varying output sizes across ranks.
 Each rank first appends its output body to a local store in memory or a temporary file.
-In automatic mode, the store switches to a temporary file when an append would exceed the memory limit.
-After processing, ranks exchange body sizes and use prefix sums to calculate file offsets in rank order.
-Each offset is determined by the header size and the output sizes of all preceding ranks.
-In MPI-IO mode, each rank reads its staged body through a fixed-size buffer and writes it to the assigned file region.
-This avoids gathering complete output bodies on the root rank, reducing its memory requirements during final output generation.
-The BAM output consists of one header, the rank-local compressed bodies in rank order, and one BGZF EOF block.
-The SAM output consists of one text header followed by the rank-local text bodies.
-File-backed staging allows SWBAM to handle outputs larger than the available staging memory without keeping the entire output in memory.
+When an append would exceed the configured memory limit, the store can automatically switch from memory to a temporary file.
+After processing, ranks exchange their output sizes and compute rank-ordered file offsets using prefix sums, accounting for the header size.
+In MPI-IO mode, each rank reads its staged output through a fixed-size buffer and writes it to the assigned file region, avoiding the need to gather complete output bodies on the root rank.
+The final BAM file consists of a single header, the compressed output bodies in rank order, and one BGZF EOF block.
+Similarly, the SAM output consists of a single text header followed by the rank-local text bodies.
 
-\subsubsection{Batch-based MPE-CPE pipelines}
-%总结+为什么以batch为核心 -> 介绍4条流水线 -> 介绍双缓冲优化 √
-SWBAM provides four batch-based MPE-CPE pipelines for BAM reading, BAM writing, SAM reading, and SAM writing.
-Batch-based execution reduces the kernel launch and synchronization overhead associated with per-record processing.
-The MPE prepares input batches and manages task execution, while the CPEs perform the corresponding processing kernels.
+\subsubsection{Batch-based MPE--CPE pipelines}
+%总结 -> 介绍四条流水线 -> 双缓冲机制
+SWBAM provides four batch-based MPE--CPE pipelines for BAM reading, BAM writing, SAM reading, and SAM writing.
+These pipelines share a common batch execution mechanism but differ in their data representations and processing kernels.
+Processing records in batches amortizes kernel launch and synchronization overhead.
+The MPE manages I/O and batch execution, while the CPEs execute the corresponding processing kernels.
 
 The BAM read pipeline processes batches of compressed BGZF blocks.
-The CPEs decompress the blocks and, when required, parse BAM records or perform application-specific operations.
-The BAM write pipeline accepts uncompressed data blocks or batches of BAM records.
-The CPEs compress the input blocks directly or serialize the records before compression.
-Both pipelines produce or consume batches of BGZF blocks and support rank-local data processing.
-The SAM read pipeline converts rank-local SAM text into batches of \texttt{bam1\_t} records.
+The CPEs decompress these blocks and, when required, parse BAM records and perform record-level operations.
+The BAM write pipeline accepts either uncompressed data blocks for direct compression or batches of BAM records for serialization and compression.
+The SAM read pipeline converts SAM text into batches of \texttt{bam1\_t} records.
 The MPE divides the text into chunks aligned to record boundaries.
-The CPEs first copy the text and count records, then parse the SAM fields in a separate kernel.
+The CPEs first perform a lightweight preprocessing pass to copy SAM text and count records, preparing the data for subsequent field parsing in a second kernel.
 The SAM write pipeline converts batches of \texttt{bam1\_t} records into SAM text.
 The CPEs format records into separate text buffers, and the MPE appends the results in record order.
 
-SWBAM uses alternating buffers to overlap MPE-side work with CPE execution, as illustrated by the BAM read schedule in Fig.~\ref{fig:swbam_overview}.
-For BAM reading, the MPE reads the next compressed batch while the CPEs process the current batch.
-For BAM writing, the MPE writes the previous compressed batch while the CPEs compress the current batch.
-Similar overlap is used in SAM processing, depending on the pipeline stages and data dependencies.
-These strategies reduce idle time and reuse allocated buffers across batches without requiring multiple CPE kernels to execute concurrently within the same core group.
+SWBAM uses double buffering to overlap MPE-side I/O with CPE execution, as illustrated by the BAM read schedule in Fig.~\ref{fig:swbam_overview}.
+During BAM reading, the MPE reads the next compressed batch while the CPEs process the current batch.
+During BAM writing, the MPE writes the previously compressed batch while the CPEs compress the current batch.
+Similar overlap is employed in SAM processing where applicable.
+This execution scheme also reuses batch buffers across successive kernel executions without requiring multiple CPE kernels to execute concurrently within the same core group.
 
-\subsubsection{Pipeline composition and operators}
-% 总结+简单解释流水线和operators -> CPE记录级组合 -> 流水线组合以及两个sdk组合示例 -> 介绍数据所有权与生命周期管理 √
-SWBAM composes processing at two levels: record-level operations within CPE kernels and batch-level stages through MPE-side post-processing.
-This design reuses common pipeline mechanisms while allowing applications to combine different operations without per-record dispatch overhead.
-The pipeline runtimes manage batch buffers, launch and join CPE kernels, and invoke MPE-side hooks.
-For each batch, an MPE-side operator provides the kernel entry and task-specific parameters, binds data buffers, validates the results, and performs batch-level post-processing.
-These operators are invoked once per batch rather than once per record.
 
-Within CPE kernels, SWBAM combines common BAM record traversal with task-specific operations, including record counting, flag statistics, filtering, and passthrough processing.
-C++ templates determine the record operation when the kernel is compiled.
-At runtime, the MPE selects among prebuilt kernels and passes task-specific options, such as filter parameters.
-The record traversal invokes the selected operation directly, avoiding per-record virtual or function-pointer dispatch.
+\subsubsection{Pipeline Composition}
+%总结 -> 记录级别的组合 -> 批次级别的组合 -> 组合时的数据管理
+SWBAM allows applications to combine reusable read and write pipelines with different processing operations.
+The read pipelines handle BAM/SAM input, while the write pipelines generate output in the selected format.
+Between these stages, record-level operations can be integrated into CPE kernels, while MPE-side operators process batch results and prepare data for downstream pipelines.
+Applications requiring data redistribution or cross-rank coordination implement additional algorithms using the same read and write pipelines.
+SWBAM supports this composition at two levels: record-level operations within CPE kernels and batch-level processing through MPE-side operators.
 
-Batch-level composition connects pipelines through MPE-side post-processing after kernel completion and result validation.
-For record counting, the BAM read pipeline parses records into reusable \texttt{bam1\_t} objects, and the MPE aggregates the per-block counts.
-For BAM-to-BAM processing, the MPE groups retained records into BGZF packing plans and submits them to the BAM write pipeline for serialization and compression.
-These plans reference existing records and do not copy record payloads or transfer ownership.
+At the record level, SWBAM separates common BAM record traversal from operation-specific processing. 
+A shared templated routine traverses records in each decoded BGZF block and invokes the corresponding operation to process each parsed record. Different operations, including record counting, flag statistics, filtering, and passthrough processing, are implemented through operation-specific actions. 
+C++ templates resolve these actions at compile time, producing specialized CPE kernels without per-record virtual or function-pointer dispatch. 
+At runtime, the MPE-side batch operator selects the corresponding kernel and supplies the required buffers and parameters.
 
-SWBAM also defines data ownership and lifetime across pipeline stages.
-Pipeline-owned data remain valid only until their buffers are reused or released.
-In BAM-to-BAM processing, parsed records remain in the read operator's storage until the downstream write call finishes consuming them.
-The write call completes serialization and compression before returning, although compressed output may remain buffered for later writing.
-Applications that retain data across batches manage its lifetime through their operators or algorithm-specific storage, copying data or directing kernel output to longer-lived storage when needed.
+At the batch level, the pipeline runtime manages data buffers, launches and synchronizes CPE kernels, and invokes MPE-side operators.
+For each batch, an operator selects the CPE kernel, supplies its parameters, binds data buffers, checks the results, and performs any required post-processing.
+These operators execute once per batch rather than once per record.
+For example, BAM filtering combines the BAM read and write pipelines.
+The read kernel applies the filtering operation, after which the MPE-side operator groups references to retained records into BGZF packing plans.
+These plans are submitted to the BAM write pipeline for serialization and compression without copying the record payloads.
+For BAM-to-SAM conversion, the MPE forwards parsed BAM records to the SAM write pipeline, while SAM-to-BAM conversion connects parsed SAM records to the BAM write pipeline through corresponding packing plans.
+Operations without a file output, such as record counting, instead aggregate batch results on the MPE.
+
+Pipeline composition also requires explicit management of data ownership and lifetime because pipeline buffers are reused across batches. 
+Records parsed by the read pipeline remain valid only while their corresponding batch buffers are retained. 
+For example, in BAM-to-BAM processing, the application passes references to these records to the write pipeline, which completes serialization and compression before returning. 
+The read buffers can then be reused, while the compressed output may remain buffered for subsequent file writing. 
+For operations that need to retain records across batches, the application must instead copy them into operator-managed or algorithm-specific storage, or direct CPE output to buffers with a longer lifetime.
+
 
 \subsubsection{CPE kernel optimizations}
-%总结 -> BAM相关优化 -> SAM相关优化 √
+%总结 -> BAM相关优化（压缩器和缓冲区复用） -> SAM相关优化（缓冲区复用）
 SWBAM optimizes CPE kernels to reduce repeated allocation, compression overhead, and intermediate data movement.
-It reuses codec objects and working buffers, and combines related processing steps within a single kernel execution.
+These optimizations include codec and workspace reuse, as well as the fusion of related processing steps within individual kernels.
 
 SWBAM reuses libdeflate compressor and decompressor objects across kernel launches.
-The Sunway-adapted implementation of libdeflate allocates these objects in each CPE's local data memory (LDM), thereby reducing main-memory accesses during compression and decompression.
+The Sunway-adapted implementation of libdeflate allocates these objects in each CPE's local data memory (LDM), reducing main-memory accesses during compression and decompression.
 Each CPE creates a decompressor on first use and reuses it for subsequent blocks.
 Compressors are cached by compression level and recreated only when the required level changes.
 For level-1 compression, SWBAM reduces match-search work by checking one hash-table candidate at each search position.
 For sufficiently long matches, hash updates cover the first six interior positions and then use a two-byte stride.
 These changes reduce candidate checks and hash-table updates while retaining valid DEFLATE and BGZF output.
 This optimization trades compression ratio for throughput, increasing the compressed BAM size by 2.82\% on average (2.50\%--2.99\% across D1--D3) compared with the original level-1 compressor.
-For BAM input, SWBAM combines decompression, parsing, and record processing within one CPE kernel.
-The decoded block is processed directly without a separate kernel launch or MPE-side processing stage between these operations.
+
+For BAM input, SWBAM combines decompression, parsing, and record processing within a single CPE kernel.
+This allows decoded blocks to be processed directly without additional kernel launches or MPE-side processing between these operations.
 Statistical kernels reuse a scratch \texttt{bam1\_t} record and its data buffer on each CPE.
 BAM transform kernels instead store parsed records in preallocated arenas that are reused across batches, reducing per-record allocation.
-For BAM output, SWBAM combines record serialization and BGZF compression within one CPE kernel.
+For BAM output, SWBAM combines record serialization and BGZF compression within a single CPE kernel.
 Each CPE serializes the records specified by a packing plan into a reusable uncompressed BGZF payload buffer and compresses the payload directly.
 This avoids an intermediate payload copy and a separate kernel launch between serialization and compression.
 When serialized BAM payloads are provided directly, the kernel skips record serialization and compresses the input bytes.
 Compressed output buffers are also reused across batches.
 
 SWBAM also reuses buffers in SAM processing.
-The fast SAM parser stores parsed records in per-chunk arenas and caches recent reference-name lookups within each chunk.
+The SAM parser stores parsed records in per-chunk arenas and caches recent reference-name lookups within each chunk.
 For SAM output, each CPE formats records directly into its batch text buffer instead of creating a separate string for each record.
-The MPE reserves buffer capacity before formatting and retains enlarged buffers for subsequent batches.
+Before launching the formatting kernel, the MPE ensures that the CPE output buffers have sufficient capacity for the current batch. 
+Enlarged buffers are retained and reused across subsequent batches, avoiding repeated memory allocation.
 These optimizations reduce repeated allocation and intermediate data handling in SAM parsing and formatting.
 
 \subsection{Applications Built on the SWBAM Library}
@@ -363,7 +340,7 @@ During the main pass, each owner maintains a sliding window of unresolved candid
 Incoming candidates are compared with current winners, and a candidate that outranks the current winner replaces it, marking the previous winner as DUP. 
 For an interior key whose remaining comparisons are confined to the local rank, the winning record can be finalized as KEEP when
 \[
-x+L\leq p_r,
+x+L < p_r,
 \]
 where $x$ is the local-end coordinate of the duplicate key on the current reference and $p_r$ is the latest alignment-start coordinate processed by rank $r$. 
 Under the configured bound $L$, this condition ensures that no subsequently processed alignment can contribute to the same duplicate key. 
@@ -396,7 +373,7 @@ Rank-local duplicate-marked BGZF body
 \State $P_r \gets \Call{ProbeRankEnds}{32}$
 \State $G \gets \Call{AllGatherRankStarts}{P_r}$
 \State $H_r \gets \Call{BuildBoundaryPlan}{P_r,G,L}$
-\Comment{$P_r$: boundary probes; $G$: owner-range boundaries; $H_r$: precomputed boundary decisions}
+\Comment{$P_r$: boundary probes; $G$: owner-range boundaries; $H_r$: boundary plan with precomputed decisions}
 \State Initialize candidate windows $W_r$, pending blocks $Q_r$,
 and output $O_r$
 \State $N_{\max} \gets
@@ -406,33 +383,33 @@ and output $O_r$
     \State $(B_r,C_r,p_r) \gets
     \Call{DecodeAndExtractOrEmpty}{t}$
     \Comment{$B_r$: decoded blocks; $C_r$: candidate metadata; $p_r$: latest processed alignment-start coordinate}
-    \State \Call{StartPreparedCompression}{}
+    \State \Call{LaunchPreparedCompression}{}
     \Comment{Overlap CPE compression with MPE-side candidate processing}
     \State \Call{RetainBatch}{$B_r,Q_r$}
     \Comment{Initialize provisional record states}
     \State \Call{ApplyBoundaryPlan}{$C_r,H_r,Q_r$}
-    \If{\Call{NeedsBoundaryTracking}{$H_r$}}
+    \If{\Call{RequiresConservativeTracking}{$H_r$}}
         \State $S \gets
         \Call{AllGatherProgress}{p_r,\text{batch status}}$
     \EndIf
     \State $C_r^{owner} \gets
-    \Call{RouteCandidates}{C_r,G,Q_r}$
-    \Comment{$C_r^{owner}$: candidates assigned to rank $r$}
+    \Call{RouteCandidates}{C_r,G}$
+    \Comment{Exchange candidate metadata and QNAMEs with owner ranks}
     \State $D_r \gets
-    \Call{UpdateWindows}{W_r,C_r^{owner},p_r,L,Q_r}$
-    \Comment{$D_r$: duplicate decisions generated by rank $r$}
-    \If{\Call{NeedsBoundaryTracking}{$H_r$}}
+    \Call{UpdateWindows}{W_r,C_r^{owner},p_r,L}$
+    \Comment{$D_r$: decisions grouped by source rank}
+    \If{\Call{RequiresConservativeTracking}{$H_r$}}
         \State $D_r \gets D_r \cup
-        \Call{ReleaseSafeBoundaries}{W_r,G,S,L,Q_r}$
+        \Call{ReleaseSafeBoundaries}{W_r,G,S,L}$
     \EndIf
     \State \Call{ApplyLocalAndReturnRemoteDecisions}{$D_r,Q_r$}
     \State \Call{CompleteAndPrepareOutput}{$Q_r,O_r$}
 \EndFor
-\State \Call{ValidateRankOrder}{}
-\State $D_r \gets \Call{FinalizeWinners}{W_r,Q_r}$
+\State \Call{ValidateRankBoundaries}{}
+\State $D_r \gets \Call{FinalizeRemainingWinners}{W_r}$
 \State \Call{ApplyLocalAndReturnRemoteDecisions}{$D_r,Q_r$}
 \State \Call{FinishOutput}{$Q_r,O_r$}
-\Comment{Drain compression and seal the ordered output}
+\Comment{Drain pending blocks and emit output in original input order}
 \end{algorithmic}
 \end{algorithm}
 
@@ -525,6 +502,7 @@ We evaluate the scalability of SWBAM's BAM I/O library using two benchmarks: rea
 The read-only benchmark decompresses BGZF blocks, parses BAM records into reusable \texttt{bam1\_t} objects, and counts them. 
 The read-and-write benchmark additionally packs, serializes, and compresses all records before writing a complete BAM file. 
 Figure~\ref{fig:library-io} reports throughput for both the end-to-end interval, including MPI initialization and finalization, and the processing interval, excluding these phases.
+
 SWBAM achieves near-linear processing-phase scaling from one to twelve active CGs, with speedups of 10.77--10.90$\times$ for read-only processing and 11.54--11.58$\times$ for read-and-write processing, corresponding to approximately 90\% and 96\% parallel efficiency, respectively. 
 This scalability is achieved by distributing contiguous BGZF input ranges across MPI ranks and exploiting block-level parallelism within each CG, while double buffering overlaps MPE-side data movement with CPE execution. 
 Although read-and-write processing introduces additional packing, serialization, compression, and output assembly, these operations remain largely rank-local. 
