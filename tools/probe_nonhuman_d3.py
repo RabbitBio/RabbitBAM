@@ -212,7 +212,8 @@ class Probe:
         log_path = self.sw + "/logs/" + label + ".log"
         command = ["bsub", "-N", str(ranks), "-np", "1", "-health", "1", "-mpecg", "6", "-cgsp", "64",
                    "-share_size", "100", "-cross_size", "88000", "-cache_size", "32", "-xmalloc",
-                   "-a", "mpi", "-b", "-K", "-q", "q_share", "-timelimit", "03:00:00",
+                   "-a", "mpi", "-b", "-K", "-q", getattr(self.args, "queue", "q_share"),
+                   "-timelimit", "03:00:00",
                    "-J", "d3mouse_" + label, "-o", log_path] + argv + [
                    "--storage", "ram", "--ram-capacity", capacity, "--ram-ranks", str(ranks),
                    "--ram-session", session, "--ram-ready-timeout", "5400"]

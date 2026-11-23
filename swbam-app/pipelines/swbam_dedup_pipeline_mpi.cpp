@@ -311,6 +311,7 @@ int ProcessDedupPipelineMPI(CmdInfo *cmd_info) {
     {
         CmdInfo stage = *cmd_info;
         stage.sort_memory_ = cmd_info->pipeline_memory_;
+        stage.sort_exact_splitters_ = cmd_info->sort_exact_splitters_;
         stage.sort_temp_prefix_.clear();
         double t0 = GetTime();
         if (MpiSortMemoryToMemory(&stage, current.data,

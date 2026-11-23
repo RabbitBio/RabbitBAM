@@ -151,6 +151,11 @@ bsub.py swls -q q_share -I -b -J swbam_check \
 这里 `fixmate -m` 表示生成 mate score，其他三个命令的 `-m 8G` 为算法内存配置；
 `markdup -l` 必须按输入的实际读长/比对特点设置，不应对任意数据照搬示例。
 
+`sort` 和去重流程的排序阶段默认使用精确划分，使各 rank **重分区后**的记录数
+最多相差一条。内排和外排都复用有序 metadata，通过局部二分和 MPI 计数查询全局
+分位点；外排只按需读 run 的 metadata。用 `--sample-splitters` 可切回规则采样。
+两种模式不改变排序顺序或内外排选择，也不保证字节数或执行时间均衡。
+
 ## SDK 示例
 
 两个示例默认使用真实磁盘；显式 RAM 模式由 MPI 前准备分片，MPI 内调用相同库入口：

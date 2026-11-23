@@ -111,6 +111,14 @@ static int RunCommand(int argc, char **argv, int my_rank) {
     sort->add_option("-m,--memory", cmd_info.sort_memory_, "Sort memory limit per MPI rank, e.g. 4G or 4096M");
     sort->add_option("-T,--temp-prefix", cmd_info.sort_temp_prefix_,
                      "External sort temporary prefix or directory");
+    const auto sort_splitters = [&](CLI::App *command) {
+        auto *exact = command->add_flag("--exact-splitters", cmd_info.sort_exact_splitters_,
+                                         "Use exact global splitters (default)");
+        auto *sample = command->add_flag_callback("--sample-splitters",
+            [&]() { cmd_info.sort_exact_splitters_ = false; }, "Use sampled splitters instead");
+        exact->excludes(sample);
+    };
+    sort_splitters(sort);
     sort->add_option("--compress-level", cmd_info.compress_level_, "MPI BAM output compression level: 0, 1, or 6")->default_val(1);
     sort->add_flag("--verbose", cmd_info.verbose_, "Enable verbose logging")->default_val(false);
 
@@ -209,6 +217,7 @@ static int RunCommand(int argc, char **argv, int my_rank) {
     CLI::Option *pipeline_bins_option =
         dedup_pipeline->add_option("-n,--bins", cmd_info.collate_bins_, "Number of logical QNAME hash bins for collate")->default_val(64);
     dedup_pipeline->add_option("-m,--memory", cmd_info.pipeline_memory_, "Pipeline memory limit per MPI rank, e.g. 8G or 8192M");
+    sort_splitters(dedup_pipeline);
     dedup_pipeline->add_option("-l,--max-read-length", cmd_info.markdup_max_read_length_, "Expected maximum read length for streaming markdup eviction")->default_val(300)->check(CLI::PositiveNumber);
     dedup_pipeline->add_option("--compress-level", cmd_info.compress_level_, "MPI BAM output compression level: 0, 1, or 6")->default_val(1);
     dedup_pipeline->add_flag("--verbose", cmd_info.verbose_, "Enable verbose logging")->default_val(false);
@@ -229,6 +238,7 @@ static int RunCommand(int argc, char **argv, int my_rank) {
         dedup_workflow->add_option("-n,--bins", cmd_info.collate_bins_,
                                    "Number of logical QNAME hash bins for collate")
             ->default_val(64);
+    sort_splitters(dedup_workflow);
     dedup_workflow->add_option("-m,--memory", cmd_info.pipeline_memory_,
                                "Algorithm memory limit per MPI rank, e.g. 8G")
         ->required();

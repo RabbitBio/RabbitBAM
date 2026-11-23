@@ -207,7 +207,7 @@ For operations that need to retain records across batches, the application must 
 SWBAM optimizes CPE kernels to reduce repeated allocation, compression overhead, and intermediate data movement.
 These optimizations include codec and workspace reuse, as well as the fusion of related processing steps within individual kernels.
 
-SWBAM reuses libdeflate compressor and decompressor objects across kernel launches.
+SWBAM optimizes CPE-side BAM processing through codec and buffer reuse, kernel fusion across processing stages, and a throughput-oriented compression strategy.
 The Sunway-adapted implementation of libdeflate allocates these objects in each CPE's local data memory (LDM), reducing main-memory accesses during compression and decompression.
 Each CPE creates a decompressor on first use and reuses it for subsequent blocks.
 Compressors are cached by compression level and recreated only when the required level changes.
@@ -215,7 +215,6 @@ For level-1 compression, SWBAM reduces match-search work by checking one hash-ta
 For sufficiently long matches, hash updates cover the first six interior positions and then use a two-byte stride.
 These changes reduce candidate checks and hash-table updates while retaining valid DEFLATE and BGZF output.
 This optimization trades compression ratio for throughput, increasing the compressed BAM size by 2.82\% on average (2.50\%--2.99\% across D1--D3) compared with the original level-1 compressor.
-
 For BAM input, SWBAM combines decompression, parsing, and record processing within a single CPE kernel.
 This allows decoded blocks to be processed directly without additional kernel launches or MPE-side processing between these operations.
 Statistical kernels reuse a scratch \texttt{bam1\_t} record and its data buffer on each CPE.
@@ -235,11 +234,10 @@ These optimizations reduce repeated allocation and intermediate data handling in
 
 \subsection{Applications Built on the SWBAM Library}
 \subsubsection{Streaming BAM processing}
-%总结+解释流式处理 -> 统计、过滤/重新、格式转换介绍 -> 与分布式算法的区别 √
+%总结+解释流式处理 -> 统计、过滤/重新、格式转换介绍
 SWBAM provides streaming BAM/SAM operations for statistics, filtering, rewriting, and format conversion.
 These operations process records in input order without global record reordering, allowing each MPI rank to process its assigned input range independently.
 For BAM input, record processing follows a separate BGZF scan that builds the block-span index.
-
 Flag statistics use the BAM read pipeline and aggregate results at batch and rank levels.
 CPEs update separate counter arrays, and the MPE-side flagstat operator merges these counters into rank-local totals after each batch.
 An MPI sum reduction combines the rank-local totals on the root rank to produce the final report.
@@ -254,15 +252,12 @@ For BAM-to-SAM conversion, the MPE-side conversion operator forwards parsed BAM 
 For SAM-to-BAM conversion, MPE post-processing builds packing plans from parsed SAM records and submits them to the BAM write pipeline.
 Intermediate records remain valid until the downstream pipeline finishes consuming them, allowing the two pipelines to operate on batches without an additional record-level dispatch layer.
 
-These streaming operations require little inter-rank communication after input partitioning because record processing remains local to each rank.
-In contrast, the distributed algorithms described next require record redistribution or cross-rank state.
-
 \subsubsection{Distributed BAM processing}
 %总结+分布式数据依赖 -> Sorting and collation -> Fixmate -> Duplicate marking √
 SWBAM implements distributed BAM operations that require global record reorganization or cross-record state.
 Sorting establishes a global coordinate order, whereas collation groups records by QNAME.
 Fixmate updates mate information for complete QNAME groups, and duplicate marking compares candidates across batches and MPI rank boundaries.
-These applications reuse the common BAM read and write pipelines, while application-specific algorithms manage record redistribution, boundary handling, and cross-rank state.
+These applications reuse the library's distributed I/O components and BAM read/write pipelines introduced above for input and output, while application-specific algorithms handle record redistribution, boundary management, and cross-rank state coordination.
 
 \begin{figure*}[!t]
 \centering
@@ -274,24 +269,25 @@ These applications reuse the common BAM read and write pipelines, while applicat
 \label{fig:swbam-reordering}
 \end{figure*}
 
-Sorting establishes a global coordinate order through sampling, redistribution, and merging (Fig.~\ref{fig:swbam-reordering}).
-CPEs extract coordinate keys and raw BAM records, while the MPE sorts local metadata and selects samples from the ordered records.
-The root rank collects the samples, determines global splitters, and broadcasts them to define coordinate ranges for the MPI ranks.
-Records are then exchanged according to these splitters.
-Because the received segments are individually ordered, each rank performs a $k$-way merge rather than sorting all received records again.
-The merged raw records are packed into BGZF payloads and compressed through the common BAM write pipeline.
-Collation uses QNAME-based partitioning instead of constructing a global coordinate order.
-CPEs extract QNAME hashes, record metadata, and raw BAM records.
-Each hash is assigned to a bin, and each bin is mapped to an owner rank so that records with the same QNAME reach the same rank.
-Figure~\ref{fig:swbam-reordering}(b) illustrates six coordinate ranges and 66 QNAME bins mapped to six ranks.
-After local ordering, each rank retains self-owned records and exchanges the remaining records in bounded chunks.
-The receiving rank merges the segments by bin, hash, and full QNAME, grouping records with the same QNAME together without imposing a global lexicographic QNAME order.
-Within each group, records are ordered by READ1/READ2 flag bits and then by original input order.
-Unlike the standard temporary-bin workflow of SAMtools~\cite{danecek2021samtools}, SWBAM supports both in-memory and external-memory collation.
-Sorting also supports in-memory and external-memory execution.
-In external mode, SWBAM generates sorted runs and performs bounded data exchange and streaming multi-way merging under the configured memory limit.
-The merge fan-in \(F\) specifies the maximum number of sorted segments merged in each pass. 
-If the number of segments exceeds this limit, multiple intermediate merge passes are performed before the final merge and compression (Fig.~\ref{fig:swbam-reordering}(c)).
+Sorting and collation share a distributed reordering workflow but differ in how records are assigned to MPI ranks (Fig.~\ref{fig:swbam-reordering}). 
+CPEs extract operation-specific keys and raw BAM records, while each MPE locally sorts the metadata without moving the record payloads. 
+Records are then redistributed in bounded chunks according to their destination ranks.
+Since the received segments are individually ordered, each rank performs a $k$-way merge rather than sorting them again. 
+Both operations support in-memory and external-memory execution under a configurable workspace limit. 
+In external-memory mode, records are accumulated in workspace-limited arenas, locally sorted, and spilled as runs when necessary. 
+The runs and received segments are staged in temporary storage and merged incrementally, with the merge fan-in $F$ limiting the number of segments processed in each pass. 
+For collation, unlike SAMtools, which writes records into compressed temporary bins and subsequently loads and sorts each bin, SWBAM uses logical QNAME bins and distributes them across MPI ranks. 
+This avoids temporary-bin compression and decompression in the in-memory path and allows incremental merging without loading an entire bin in the external-memory path.
+
+The two operations differ in their partitioning strategies. 
+For coordinate sorting, SWBAM uses exact splitters to divide $N$ records among $P$ ranks, targeting cumulative record counts that ensure partition sizes differ by at most one. 
+A root-coordinated weighted-median pivot search iteratively identifies each target: ranks propose pivots from their remaining search intervals, and the root selects and broadcasts a weighted median based on the remaining candidate counts. 
+Each rank then uses binary search to count keys no greater than the pivot, with an MPI reduction guiding the search toward the exact target position.
+An MPI reduction obtains the global count, and the search continues until the target position is reached. 
+The sort key includes the reference ID, alignment start, strand, and original input order to ensure deterministic ordering. 
+For collation, each QNAME is hashed into a logical bin, which is mapped to an owner rank so that records sharing the same QNAME are processed together. 
+Each owner merges records by bin, hash, full QNAME, READ1/READ2 flag bits, and original input order, resolving hash collisions without imposing a global lexicographic QNAME order.
+Figure~\ref{fig:swbam-reordering}(b) illustrates six coordinate partitions and 66 QNAME bins mapped to six ranks.
 
 Fixmate updates mate information for records with the same QNAME.
 Because the input BAM is name-collated, records with the same QNAME appear consecutively. 
@@ -299,8 +295,7 @@ The MPE scans each batch and groups adjacent records with matching QNAMEs. If a 
 A similar situation occurs at MPI rank boundaries, where the last group of one rank may continue as the first group of another. 
 Each rank therefore temporarily retains its boundary groups and exchanges their QNAMEs with other ranks to identify fragments belonging to the same group. 
 These fragments are then transferred to the designated owner rank for group completion.
-Once all records sharing a QNAME have been gathered, a first CPE kernel determines the mate-related field and tag updates for each record and computes its resulting length.
-Since tag updates may change record lengths, the MPE uses these lengths to assign non-overlapping regions in the output buffer.
+Once all records sharing a QNAME have been gathered, a lightweight preprocessing CPE kernel identifies the required mate-related field and tag updates for each record and computes its resulting length. Since tag updates may change record lengths, the MPE uses these lengths to assign non-overlapping regions in the output buffer. 
 A second CPE kernel then applies the updates and writes the updated records to their assigned regions.
 The supported updates include mate coordinates, flags, template length, and the \texttt{MQ}, \texttt{MC}, and \texttt{ms} tags.
 The rewritten records are then serialized and compressed through the common BAM write pipeline.
@@ -750,7 +745,7 @@ These results demonstrate the effectiveness of heterogeneous many-core execution
 Future work will focus on improving duplicate-marking performance under irregular coordinate distributions and reducing MPI overhead for short-running workloads.
 
 \section*{Acknowledgments}
-
+The authors used AI to assist with code development and manuscript writing. All AI-assisted content was reviewed and verified by the authors.
 
 \bibliographystyle{unsrt}
 \bibliography{ref}
