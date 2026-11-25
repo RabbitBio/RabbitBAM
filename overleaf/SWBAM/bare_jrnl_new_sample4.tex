@@ -352,33 +352,6 @@ If a new candidate has a higher score, it replaces the current winner, and the p
 If scores are tied, the QNAME tie-breaker determines which candidate remains the winner.
 A candidate can be finalized as KEEP once subsequent input records can no longer produce another candidate with the same duplicate key.
 
-For an interior key whose remaining comparisons are confined to rank $r$, the current winner can be finalized when:
-
-\begin{equation}
-    x+L < p_r,
-\end{equation}
-
-where $x$ is the coordinate stored in the current alignment's duplicate key, and $p_r$ is the latest alignment-start coordinate processed by rank $r$.
-This condition ensures that subsequent records within the rank can no longer contribute to the same duplicate key, provided that $L$ covers the displacement between alignment-start and duplicate-key coordinates.
-SWBAM follows the SAMtools \texttt{-l} convention and uses the default value of 300 bp ($L=300$~bp) in all experiments.
-The value of $L$ controls candidate retention and boundary tracking, but does not affect duplicate-key construction or equality.
-An insufficient value of $L$ may cause duplicate candidates outside the comparison window to be missed.
-
-Candidates that may still require cross-rank comparisons are retained in persistent boundary tables until all potentially contributing ranks have advanced beyond the corresponding release thresholds, moved to a later reference, or reached EOF.
-Boundary-plan construction uses MPI reductions to establish globally consistent \texttt{enabled} and \texttt{conservative} flags, while the stored decisions remain rank-local.
-For plan $H_r$, these flags define the fixed tracking condition $g=\neg H_r.\mathrm{enabled}\lor H_r.\mathrm{conservative}$.
-All ranks therefore take the same branch in each iteration: \texttt{MPI\_Allgather} exchanges processing progress and batch status when $g$ is true, while \texttt{MPI\_Allreduce} checks batch status otherwise.
-Both paths return a global status result, and processing stops if any rank reports failure.
-Ranks that exhaust their input continue participating in the collective operations with empty batches until all iterations are completed.
-
-The original decoded blocks remain on their source ranks, avoiding the redistribution of complete BAM records and an additional full-file decoding pass.
-Records are initially assigned provisional KEEP states, while unresolved candidates and records awaiting remote decisions remain pending.
-A block is compressed only after all its record decisions have been resolved.
-Since compression may finish out of order, SWBAM tracks each compressed fragment by its input-block index and fragment position, then assembles the fragments in the original input order.
-Decoded buffers are retained until their compression tasks complete, while unresolved blocks can be staged temporarily under buffer pressure.
-SWBAM also overlaps CPE compression with MPE-side candidate processing to reduce idle time.
-The shared BAM writing operation handles compression and output generation, while the duplicate-marking application manages candidate comparisons, boundary information, MPI decisions, pending blocks, and output ordering.
-
 \begin{algorithm}[!t]
 \caption{Distributed duplicate marking on rank $r$}
 \label{alg:distributed_markdup}
@@ -409,7 +382,7 @@ Rank-local duplicate-marked BGZF body
     \Comment{Retain blocks and install boundary decisions}
     \If{$g$}
         \State $(\mathit{global\_ok},S) \gets$
-            \Comment{Gather progress and batch status}
+            \Comment{$S$: gathered per-rank progress and activity states}
         \Statex \hspace{\algorithmicindent}
             $\Call{AllGatherProgress}{\mathit{local\_ok}_r,P_r,\mathit{active}_r}$
     \Else
@@ -425,7 +398,7 @@ Rank-local duplicate-marked BGZF body
         \Call{RouteCandidates}{C_r,G}$
     \Comment{Route by \texttt{this\_ref} and \texttt{this\_coord}}
     \State $D_r \gets
-        \Call{UpdateWindows}{W_r,C_r^{\mathrm{owner}},p_r,L}$
+        \Call{UpdateWindows}{W_r,C_r^{\mathrm{owner}},P_r,L}$
     \Comment{$D_r$: decisions grouped by source rank}
     \If{$g$}
         \State $D_r \gets D_r \cup
@@ -444,6 +417,33 @@ Rank-local duplicate-marked BGZF body
 \Comment{Drain pending blocks in original input order}
 \end{algorithmic}
 \end{algorithm}
+
+For an interior key on the current reference whose remaining comparisons are confined to rank $r$, the current winner can be finalized when:
+
+\begin{equation}
+    x+L < p_r,
+\end{equation}
+
+where $x$ is the coordinate stored in the current alignment's duplicate key, and $p_r$ is the latest alignment-start coordinate processed by rank $r$.
+This condition ensures that subsequent records within the rank can no longer contribute to the same duplicate key, provided that $L$ covers the displacement between alignment-start and duplicate-key coordinates.
+SWBAM follows the SAMtools \texttt{-l} convention and uses the default value of 300 bp ($L=300$~bp) in all experiments.
+The value of $L$ controls candidate retention and boundary tracking, but does not affect duplicate-key construction or equality.
+An insufficient value of $L$ may cause duplicate candidates outside the comparison window to be missed.
+
+Candidates that may still require cross-rank comparisons are retained in persistent boundary tables until all potentially contributing ranks have advanced beyond the corresponding release thresholds, moved to a later reference, or reached EOF.
+Boundary-plan construction uses MPI reductions to establish globally consistent \texttt{enabled} and \texttt{conservative} flags, while the stored decisions remain rank-local.
+For plan $H_r$, these flags define the fixed tracking condition $g=\neg H_r.\mathrm{enabled}\lor H_r.\mathrm{conservative}$.
+All ranks therefore take the same branch in each iteration: \texttt{MPI\_Allgather} exchanges processing progress and batch status when $g$ is true, while \texttt{MPI\_Allreduce} checks whether batch registration succeeded otherwise.
+Both paths return a global status result, and processing stops if any rank reports failure.
+Ranks that exhaust their input continue participating in the collective operations with empty batches until all iterations are completed.
+
+The original decoded blocks remain on their source ranks, avoiding the redistribution of complete BAM records and an additional full-file decoding pass.
+Records are initially assigned provisional KEEP states, while unresolved candidates and records awaiting remote decisions remain pending.
+A block is compressed only after all its record decisions have been resolved.
+Since compression may finish out of order, SWBAM tracks each compressed fragment by its input-block index and fragment position, then assembles the fragments in the original input order.
+Decoded buffers are retained until their compression tasks complete, while unresolved blocks can be staged temporarily under buffer pressure.
+SWBAM also overlaps CPE compression with MPE-side candidate processing to reduce idle time.
+The shared BAM writing operation handles compression and output generation, while the duplicate-marking application manages candidate comparisons, boundary information, MPI decisions, pending blocks, and output ordering.
 
 \subsubsection{Deduplication Workflow}
 SWBAM combines QNAME collation, fixmate, coordinate sorting, and duplicate marking into a complete four-stage deduplication workflow.
@@ -550,7 +550,7 @@ This overhead is particularly evident in short read-only executions: for example
 Longer read-and-write workloads amortize the fixed MPI overhead more effectively, highlighting the distinction between the scalability of BAM processing and the additional cost of MPI startup and shutdown.
 
 We further compare SWBAM with SAMtools and RabbitBAM at six active CGs (Table~\ref{tab:library-io-comparison}).
-Based on processing time, SWBAM achieves speedups of 3.82--4.35$\times$ and 2.77--3.41$\times$ over SAMtools for read-only and read-and-write processing, respectively, and 2.44--3.34$\times$ and 1.72--3.26$\times$ over RabbitBAM.
+Excluding MPI initialization and finalization, SWBAM achieves speedups of 3.82--4.35$\times$ and 2.77--3.41$\times$ over SAMtools for read-only and read-and-write processing, respectively, and 2.44--3.34$\times$ and 1.72--3.26$\times$ over RabbitBAM.
 These gains primarily result from distributing record processing across MPI ranks and CPEs.
 Unlike SAMtools, which retains record traversal on its main thread, SWBAM performs decompression and record parsing on CPEs.
 Compared with RabbitBAM, SWBAM avoids intermediate record-block assembly during reading and integrates serialization and compression within the same CPE kernel during writing, reducing intermediate data handling and scheduling overhead.
@@ -756,7 +756,7 @@ D3 & Memory & 585.49 & \textbf{257.62} & 2.27 \\
 \scriptsize
 \item Runtimes are in seconds.
 SAMtools runtimes are measured from independent executions of the complete four-stage workflow, using the best-performing thread configuration selected separately for each stage.
-SWBAM totals sum the four full MPI intervals, including initialization and finalization in every stage.
+SWBAM runtimes are measured from independent executions of the complete four-stage workflow, including MPI initialization and finalization for each stage.
 SAMtools collation uses temporary files in all cases.
 \end{tablenotes}
 \end{threeparttable}
