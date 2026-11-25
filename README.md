@@ -1,7 +1,7 @@
 ## ![logo](./docs/source/_static/RabbitBAM.jpg)
 
 An ultra-fast I/O framework for BAM files.
-
+**Version:** `v0.1.1`
 ## Dependancy
 
 - gcc 8.5.0 or newer
