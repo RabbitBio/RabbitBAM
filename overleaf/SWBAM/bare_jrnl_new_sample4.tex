@@ -27,7 +27,6 @@
 \newcommand{\tsc}[1]{\textsuperscript{#1}}
 \hyphenation{op-tical net-works semi-conduc-tor IEEE-Xplore}
 % updated with editorial comments 25/11/2026
-% 全局更新版
 
 \begin{document}
 
@@ -52,7 +51,7 @@ The continued growth of sequencing datasets increases the computational and I/O 
 Although the Sunway heterogeneous many-core architecture offers substantial computational resources for accelerating BAM/SAM processing, dedicated libraries and applications that exploit this architecture remain lacking.
 We present SWBAM, a library and application suite for fast and scalable BAM/SAM manipulation on the Sunway heterogeneous many-core architecture.
 The library provides reusable components for distributed input partitioning and output assembly, together with four reusable operations: BAM reading, SAM reading, BAM writing, and SAM writing.
-These operations share a batch-based MPE--CPE execution mechanism that overlaps MPE-side I/O with CPE computation and uses fused CPE kernels to reduce scheduling overhead and intermediate data movement.
+These four operations follow a common batch-based MPE--CPE execution model, which overlaps MPE-side I/O with CPE computation and uses fused CPE kernels, where applicable, to reduce scheduling overhead and intermediate data movement.
 Building on this library, SWBAM supports statistics, filtering, and format conversion, as well as cross-rank algorithms for coordinate sorting, QNAME collation, mate-information updating (fixmate), and duplicate marking.
 These four cross-rank operations are integrated into a complete deduplication workflow.
 The SWBAM BAM I/O library achieves 90\%--96\% processing-phase parallel efficiency across three human and mouse sequencing datasets when scaling from 1 to 12 core groups (CGs).
@@ -67,7 +66,7 @@ BAM/SAM processing, heterogeneous many-core architecture, Sunway, distributed pr
 \section{Introduction}
 The rapid growth of high-throughput sequencing data has increased the computational and I/O demands of genomic data analysis~\cite{amarasinghe2020opportunities,goodwin2016coming,schmidt2017ngs}.
 Following sequence alignment, the resulting alignment records are commonly stored in the SAM (Sequence Alignment/Map) format or its binary counterpart, BAM (Binary Alignment/Map)~\cite{li2009samtools}.
-These files undergo a series of processing operations, including statistical analysis, filtering, format conversion, sorting, mate-field updating, and duplicate marking, before being used in downstream analyses such as variant calling.
+These files undergo a series of processing operations, including statistical analysis, filtering, format conversion, sorting, mate-field updating, and duplicate marking before being used in downstream analyses such as variant calling.
 In typical analysis workflows, large BAM files may therefore be read, reorganized, and rewritten multiple times.
 Efficient BAM/SAM processing is consequently important for maintaining the throughput of large-scale genomic analysis.
 
@@ -91,25 +90,25 @@ Efficient BAM/SAM processing on Sunway presents two main challenges.
 First, conventional record-oriented processing must be adapted to the heterogeneous MPE--CPE architecture without excessive scheduling and data movement overhead.
 Second, BAM operations exhibit diverse data dependencies, requiring global data reorganization or cross-rank coordination for operations such as sorting, collation, and duplicate marking.
 
-To address these challenges, we develop SWBAM, a library and application suite for fast and scalable BAM/SAM processing on Sunway.
-The library provides reusable read/write operations and shared execution support, while the applications implement operation-specific algorithms.
+To address these challenges, we develop SWBAM, a library and application suite for fast and scalable BAM/SAM processing on Sunway. 
+The library provides four reusable BAM/SAM read/write operations organized around a common batch-based MPE–CPE execution model, while applications implement operation-specific processing algorithms. 
 The main contributions are as follows:
-
 \begin{itemize}
     \item We design a reusable BAM/SAM processing library with distributed input partitioning, output assembly, and four reusable operations for BAM/SAM reading and writing, providing common infrastructure for diverse BAM/SAM tasks.
-    \item We develop an architecture-aware MPE--CPE execution mechanism that overlaps MPE-side I/O with CPE computation and fuses record-level processing with BAM decompression and parsing, as well as BAM serialization with compression, to reduce scheduling overhead and intermediate data movement.
+    \item We develop a common batch-based MPE–CPE execution model for the four BAM/SAM read/write operations, overlapping MPE-side I/O with CPE computation. 
+    The model employs operation-specific CPE kernels, with record-level processing fused into BAM decompression and parsing, and BAM serialization fused with compression, reducing scheduling overhead and intermediate data movement.
     \item We develop operation-specific parallel algorithms for coordinate sorting, QNAME collation, mate-information updating, and duplicate marking, addressing their distinct requirements for data redistribution and cross-rank coordination.
 These operations are integrated into a complete four-stage deduplication workflow.
 \end{itemize}
 
 \section{Methods}
 \subsection{Overview}
-As shown in Fig.~\ref{fig:swbam_overview}, SWBAM consists of a reusable BAM/SAM I/O library and a set of applications built on it.
-The library exposes four operations: BAM reading, SAM reading, BAM writing, and SAM writing.
-These operations share batch-based MPE--CPE execution and common support for distributed input and output.
-Applications combine the appropriate read and write operations with application-specific processing between them.
-Simple record operations, such as counting and filtering, can be fused into CPE kernels during parsing, whereas operations requiring global ordering or cross-rank coordination are implemented by application-level algorithms using the same read/write operations.
-Within each batch, CPE kernels perform record-level work, while MPE-side operators configure kernel execution, handle batch results, and connect successive operations.
+As shown in Fig.~\ref{fig:swbam_overview}, SWBAM consists of a reusable BAM/SAM I/O library and a set of applications built on it. 
+The library exposes four operations: BAM reading, SAM reading, BAM writing, and SAM writing. 
+All four operations follow a common batch-based MPE--CPE execution model, while using operation-specific CPE kernels and MPE-side handling. 
+Applications combine the appropriate read and write operations with application-specific processing between them. 
+Simple record operations, such as counting and filtering, can be fused into the corresponding CPE kernels during parsing, whereas operations requiring global ordering or cross-rank coordination are implemented by application-level algorithms using the same library operations. 
+Within each batch, the selected CPE kernel performs record-level work, while MPE-side operators configure kernel execution, handle batch results, and connect successive operations. 
 The MPE manages file I/O and batch execution, while the CPEs perform parallel data processing.
 
 SWBAM applications differ in their data dependencies.
@@ -131,10 +130,11 @@ Arrows distinguish BAM/SAM data flows from MPI exchanges.}
 
 \subsection{SWBAM Library Design}
 \label{sec:library-design}
-SWBAM provides four reusable operations for BAM/SAM reading and writing.
-Applications combine these operations with different processing algorithms, while a shared batch-based MPE--CPE execution mechanism handles kernel execution and buffer management.
+SWBAM provides four reusable operations for BAM/SAM reading and writing. 
+Applications combine these operations with different processing algorithms. 
+All four operations follow a common batch-based MPE--CPE execution model, with operation-specific CPE kernels and MPE-side handling.
 
-\subsubsection{BAM/SAM Reading and Writing}
+\subsubsection{BAM/SAM Reading}
 For BAM reading, SWBAM first partitions the input file among MPI ranks.
 The root rank scans the BGZF data region to construct an index of block offsets and compressed sizes.
 To reduce small file reads, it scans successive BGZF headers within an 8-MiB input buffer.
@@ -143,11 +143,12 @@ Each rank reads its assigned blocks using POSIX I/O or MPI-IO.
 The POSIX implementation uses \texttt{preadv} to read contiguous file regions into multiple destination buffers, while the MPI-IO implementation uses a derived datatype to place individual blocks directly into their destination buffers.
 Both approaches avoid intermediate block copies.
 
-The CPEs process the compressed BGZF blocks in parallel, performing decompression and, when required, BAM record parsing.
-SWBAM also supports application-specific record-level operators, such as counting, flag statistics, filtering, and direct key extraction, that execute immediately after parsing within the same CPE kernel.
-C++ templates compose these operators with a common record-traversal routine at compile time, producing specialized CPE kernels.
-At runtime, the MPE selects the required prebuilt kernel and supplies its task-specific parameters.
-This design avoids per-record dynamic dispatch and additional kernel launches between decompression, parsing, and record processing.
+The CPEs process compressed BGZF blocks in parallel, performing decompression and, when required, BAM record parsing. 
+For general record-level processing, SWBAM parses BAM records into \texttt{bam1\_t} objects and applies application-specific operators within the BAM-reading CPE kernel, fusing parsing with record processing.
+The library also allows users to define custom operators over \texttt{bam1\_t} records. 
+SWBAM uses this mechanism for operations such as counting, flag statistics, and filtering, as well as extracting mate-related information for fixmate and duplicate keys and quality scores for markdup. 
+C++ templates compose these operators with a reusable record-traversal routine at compile time, producing specialized CPE kernels.
+For sorting and collation, which require only selected fields rather than fully parsed records, SWBAM provides a lightweight direct field-extraction path to obtain coordinate-sorting keys and QNAMEs directly from decompressed BAM data, avoiding the construction of \texttt{bam1\_t} objects. At runtime, the MPE selects the required prebuilt kernel and supplies its task-specific parameters. This design avoids per-record dynamic dispatch and unnecessary intermediate data handling.
 To reduce repeated memory allocation, each CPE reuses its libdeflate decompressor and working buffers across blocks, with the decompressor maintained in LDM.
 For statistics, each CPE reuses a temporary \texttt{bam1\_t} object, while operations that retain parsed records use preallocated buffers that can be reused across batches.
 
@@ -162,10 +163,12 @@ For example, counting and filtering can be performed on CPEs during record parsi
 More complex operations, such as sorting, collation, fixmate, and duplicate marking, require additional processing across batches or MPI ranks.
 These algorithms are implemented by the applications, which reuse the library's reading and writing operations while managing their own record organization, communication, and intermediate state.
 
+
+\subsubsection{BAM/SAM Writing}
 For BAM writing, SWBAM accepts either serialized BAM data for direct compression or BAM records for serialization and compression.
 For record-based output, the MPE groups references to retained records into BGZF packing plans that respect the payload-size limit.
 These references identify the records to be packed without copying their payloads.
-The CPEs then serialize the referenced records into reusable payload buffers and compress them within the same kernel.
+The CPEs then serialize the referenced records into reusable payload buffers and compress them within the BAM-writing CPE kernel.
 When serialized BAM data are provided directly, the serialization step is skipped.
 Combining serialization and compression avoids an additional kernel launch and intermediate data copies.
 
@@ -187,12 +190,11 @@ In MPI-IO mode, each rank writes its staged data to the assigned file region thr
 The final BAM file consists of a single header, the compressed rank-local data in rank order, and one BGZF EOF block.
 Similarly, the SAM file contains a single text header followed by the rank-local output.
 
-\subsubsection{Shared MPE--CPE Execution}
-The four read/write operations share a batch-based execution mechanism.
-For each batch, the MPE manages data buffers, selects and launches the corresponding CPE kernel, joins the CPE task, validates its results, and performs the required batch-level post-processing.
-An application-specific MPE-side operator supplies the kernel parameters, binds the input and output buffers, and handles the results, such as aggregating statistics or preparing records for subsequent processing.
-These operators are invoked once per batch rather than once per record.
-Processing records in batches amortizes kernel-launch and synchronization overhead.
+\subsubsection{Batch-Based MPE–CPE Execution}
+The four read/write operations follow a common batch-based execution model, while invoking operation-specific CPE kernels. 
+For each batch, the MPE manages data buffers, selects and launches the CPE kernel(s) required by the operation, joins the CPE task, validates its results, and performs the required batch-level post-processing. 
+An application-specific MPE-side operator supplies the kernel parameters, binds the input and output buffers, and handles the results, such as aggregating statistics or preparing records for subsequent processing. 
+These operators are invoked once per batch rather than once per record. Processing records in batches amortizes kernel-launch and synchronization overhead.
 
 SWBAM also uses double buffering to overlap MPE-side I/O with CPE execution, as illustrated in Fig.~\ref{fig:swbam-mpe-cpe}(a).
 During BAM reading, the MPE reads the next compressed batch while the CPEs process the current batch.
@@ -208,149 +210,153 @@ Applications that need to retain records across batches instead store them in lo
 \begin{figure}[!t]
 \centering
 \includegraphics[width=\columnwidth]{figs/swbam_mpe_cpe.pdf}
-\caption{MPE--CPE execution and CPE optimizations. (a) Double buffering overlaps MPE-side input I/O with CPE processing. (b) The MPE scheduler distributes BGZF blocks across the CPE array for parallel processing. (c) Record-level kernel fusion combines decompression, parsing, and record operations during reading, and serialization and compression during writing, with LDM codec and workspace reuse.}
+\caption{MPE--CPE execution and CPE optimizations. 
+(a) Double buffering overlaps MPE-side input I/O with CPE processing. 
+(b) The MPE scheduler distributes BGZF blocks across the CPE array for parallel processing. 
+(c) Record-level kernel fusion combines decompression, parsing, and record operations during reading, and serialization and compression during writing, with LDM codec and workspace reuse.}
 \label{fig:swbam-mpe-cpe}
 \end{figure}
 
 \subsection{Applications Built on the SWBAM Library}
-SWBAM provides applications for common BAM/SAM operations using the four read/write operations and the shared batch-execution mechanism described above.
+SWBAM provides applications for common BAM/SAM operations using the four reusable read/write operations under the batch-based MPE--CPE execution model described above.
 These applications differ mainly in their data dependencies and the extent of coordination required across MPI ranks.
 We first describe operations that process records independently within individual ranks, followed by operations that require record redistribution or cross-rank coordination.
 
 \subsubsection{Rank-Local BAM/SAM Operations}
-SWBAM supports flag statistics, filtering, BAM-to-BAM rewriting, and BAM/SAM format conversion.
-These operations preserve the input record order without requiring global record reordering, allowing each MPI rank to process its assigned input range independently.
+SWBAM supports rank-local operations including flag statistics, filtering, and BAM/SAM format conversion.
+These operations do not require global record reordering, allowing each MPI rank to process its assigned input range independently.
 
-For flag statistics, the BAM reading operation decompresses and parses the input blocks, while the CPEs accumulate statistics using separate counter arrays.
+For flag statistics, the BAM reading operation decompresses and parses the input blocks, while each CPE accumulates statistics in its own counter array.
 After each batch, the MPE combines the CPE results into rank-local totals.
 An MPI sum reduction then aggregates these totals on the root rank to produce the final report.
-Since this operation only collects statistics, no output BAM file is generated.
 
-BAM filtering and rewriting reuse the common BAM reading and writing operations.
-During reading, the MPE-side transform operator selects the corresponding CPE kernel according to the requested operation.
-The filtering kernel retains records satisfying the specified conditions, whereas the passthrough kernel retains all records for BAM-to-BAM rewriting.
-After each batch, the MPE groups references to retained records into BGZF packing plans that respect the payload-size limit, without copying the record data.
+BAM filtering combines the library's BAM reading and writing operations.
+During reading, the CPEs retain records that satisfy the specified filtering conditions.
+After each batch, the MPE prepares the retained records for BAM writing using record references without copying their data.
 The BAM writing operation then serializes and compresses these records and appends the resulting BGZF blocks to each rank's output.
-The original record order is preserved within each rank, and the rank-local output bodies are assembled in input-range order.
+The original record order is preserved within each rank, and the rank-local outputs are assembled in input-range order.
 
 Format conversion combines the reading operation for the input format with the writing operation for the output format.
 For BAM-to-SAM conversion, parsed BAM records are passed to the SAM writing operation for parallel text formatting.
 For SAM-to-BAM conversion, parsed SAM records are passed to the BAM writing operation for serialization and compression.
-In both cases, intermediate records remain valid until the downstream writing operation finishes consuming them.
-By reusing the common reading and writing operations, these applications avoid implementing separate file-processing mechanisms.
+In both cases, the intermediate records remain valid until the writing operation finishes processing them.
 
 \subsubsection{Cross-Rank BAM Operations}
 SWBAM implements four cross-rank BAM operations: coordinate sorting, QNAME collation, fixmate, and duplicate marking.
-Unlike rank-local operations, these operations require records to be redistributed across MPI ranks or information to be coordinated across batches and rank boundaries.
-They reuse the library's BAM reading and writing operations, while application-specific algorithms handle record redistribution, grouping, and cross-rank state management.
+Unlike rank-local operations, these operations require record redistribution or coordination across MPI ranks.
+They reuse the library's BAM reading and writing operations, while application-specific algorithms handle the dependencies between records.
 
 \textit{Sorting and collation.}
-Sorting places BAM records in genomic coordinate order, whereas collation groups records with the same QNAME together.
-These two operations share a distributed reordering workflow but differ in how records are assigned to MPI ranks (Fig.~\ref{fig:swbam-reordering}).
-
-The CPEs extract operation-specific keys and raw BAM records, while each MPE locally sorts the record metadata without moving the corresponding record payloads.
-The MPEs then send records to their destination ranks in chunks that fit the available communication buffers, rather than assembling an entire destination partition in memory.
-Since the segments received from each source rank are individually ordered, each destination rank performs a $k$-way merge instead of sorting all received records again.
-
-Both operations support in-memory and external-memory execution under a configurable workspace limit.
-In external-memory mode, each rank stores records in arenas capped by the workspace limit.
-When an arena fills, the rank locally sorts its contents and writes a sorted run to temporary storage.
-The sorted runs and received segments are then staged and merged incrementally.
-The merge fan-in $F$ limits the number of segments processed in each pass; additional passes are performed when the number of segments exceeds this limit.
-This design allows both operations to process datasets larger than the available working memory.
-
-The two operations differ in their partitioning strategies.
-For coordinate sorting, SWBAM uses exact splitters to divide $N$ records among $P$ MPI ranks, targeting cumulative record counts that ensure the resulting partition sizes differ by at most one.
-A root-coordinated weighted-median pivot search identifies each splitter.
-For each target cumulative record count, ranks propose pivots from their remaining local search intervals, and the root selects and broadcasts a weighted median based on the remaining candidate counts.
-Each rank then uses binary search to count keys no greater than the selected pivot.
-An MPI reduction combines these counts to determine the pivot's global position relative to the target.
-The search interval is updated, and the process continues until the exact partition boundary is identified.
-The sorting key consists of the reference ID, alignment start, strand, and original input order, providing a deterministic total ordering of records.
-
-For collation, SWBAM hashes each QNAME into a logical bin and maps these bins to MPI ranks.
-Consequently, all records sharing the same QNAME are assigned to the same rank without requiring a global lexicographic QNAME order.
-Each owner rank merges the received records according to bin, hash, full QNAME, READ1/READ2 flag bits, and original input order.
-Using the full QNAME resolves hash collisions and ensures correct grouping.
-Fig.~\ref{fig:swbam-reordering}(b) illustrates six coordinate partitions and 66 logical QNAME bins mapped to six MPI ranks.
-
-Unlike the temporary-bin approach of SAMtools, which writes records into compressed temporary bins and subsequently reads and sorts each bin, SWBAM uses logical QNAME bins for rank assignment.
-This avoids temporary-bin compression and decompression in the in-memory path and enables incremental merging without loading an entire bin in the external-memory path.
-
 \begin{figure}[!t]
 \centering
 \includegraphics[width=\columnwidth]{figs/swbam_sort_collate.pdf}
-\caption{Distributed sorting and collation. (a) In-memory and external-memory execution. (b) Exact coordinate partitioning and QNAME hash-bin assignment across MPI ranks.}
+\caption{Cross-rank sorting and collation. (a) In-memory and external-memory execution. (b) Exact coordinate partitioning and QNAME hash-bin assignment across MPI ranks.}
 \label{fig:swbam-reordering}
 \end{figure}
+
+Sorting places BAM records in genomic coordinate order, whereas collation groups records with the same QNAME together.
+Both operations locally sort records, redistribute them across MPI ranks, and merge the received records (Fig.~\ref{fig:swbam-reordering}).
+
+During BAM reading, the CPEs extract sorting or collation keys directly from decompressed BAM data without constructing \texttt{bam1\_t} objects.
+Each MPE then sorts the extracted keys and their associated record references without moving the record data.
+
+Both operations support in-memory and external-memory execution under a configurable memory limit.
+In external-memory mode, each rank accumulates records until the memory allocated for local sorting is filled, sorts them, and writes a sorted run to temporary storage.
+This process is repeated until all input records have been processed.
+
+The two operations differ in how records are assigned to MPI ranks.
+For coordinate sorting, SWBAM determines exact partition boundaries to distribute $N$ records among $P$ MPI ranks, ensuring that the numbers of records assigned to different ranks differ by at most one.
+The sorting key consists of the reference ID, alignment start, strand, and original input order, providing a deterministic total ordering of records.
+To identify each partition boundary, SWBAM uses a distributed weighted-median pivot search.
+In each iteration, ranks propose pivots from their remaining local search intervals, and the root rank selects and broadcasts a weighted median based on the numbers of remaining candidates.
+Each rank uses binary search to count keys no greater than the selected pivot, and an MPI reduction determines its position in the global sorted order.
+The search intervals are then updated according to the target position.
+This process continues until the exact partition boundary is identified.
+
+For collation, SWBAM hashes each QNAME into a logical bin and assigns these bins to MPI ranks.
+Records with the same QNAME are therefore assigned to the same rank without requiring a global lexicographic QNAME order.
+The ordering key consists of the bin ID, hash value, full QNAME, READ1/READ2 flag bits, and original input order.
+Including the full QNAME resolves hash collisions and ensures correct grouping.
+Fig.~\ref{fig:swbam-reordering}(b) illustrates six coordinate partitions and 66 QNAME bins assigned to six MPI ranks.
+
+After determining the destination of each record, the MPEs group records destined for the same rank into batches for MPI communication.
+This reduces communication overhead compared with transferring individual records, while avoiding the large buffers required to transfer an entire partition at once.
+Since the received segments are already sorted, each destination rank performs a $k$-way merge rather than sorting all received records again.
+In external-memory mode, the sorted runs and received segments are stored temporarily and merged incrementally.
+The merge fan-in $F$ limits the number of segments merged in each pass, with additional passes performed when necessary.
+This allows both operations to process datasets larger than the available working memory.
+The merged records are then compressed and written using the library's BAM writing operation.
+
+Unlike SAMtools, which writes records into compressed temporary bins and subsequently reads and sorts each bin during collation, SWBAM uses logical QNAME bins to determine destination ranks.
+This avoids temporary-bin compression and decompression in the in-memory mode and allows incremental merging without loading an entire bin into memory in the external-memory mode.
 
 \textit{Fixmate.}
 Fixmate updates mate-related fields and tags for records sharing the same QNAME.
 Its input is a QNAME-collated BAM file, in which records with the same QNAME appear consecutively.
 The MPE groups adjacent records by QNAME as each batch is processed.
-If a group extends beyond the current batch, its incomplete records are retained until the remaining records become available.
-Groups may also span MPI rank boundaries.
-To handle these cases, adjacent ranks exchange boundary QNAME information to identify fragments belonging to the same group.
-The corresponding record fragments are then transferred to a designated owner rank, where each group is completed before processing.
+If a group spans multiple batches, the MPE retains the incomplete group and combines it with records from subsequent batches.
+To handle groups spanning multiple MPI ranks, each rank shares its first and last QNAMEs and whether its input contains only one group through an MPI allgather.
+This information allows fragments of the same group to be identified and transferred to the earliest rank containing the group, where they are assembled before processing.
 
-Once a complete group is available, SWBAM uses two CPE kernels to update its records.
-The first kernel determines the required mate-field and tag updates and calculates the resulting record sizes.
+SWBAM adopts a two-pass approach to update records in complete QNAME groups.
+The first CPE kernel processes QNAME groups in parallel, determining the required mate-field and tag updates and calculating the resulting size of each record.
 Since these updates may change record lengths, the MPE uses the calculated sizes to assign non-overlapping regions in the output buffer.
-The second kernel applies the updates in parallel and writes the modified records to their assigned regions.
+The second CPE kernel processes individual records in parallel, applying the planned updates and writing the modified records directly to their assigned regions.
+By resolving inter-record dependencies in the first pass, SWBAM enables independent record-level processing in the second pass.
 The supported updates include mate coordinates, flags, template length, and the \texttt{MQ}, \texttt{MC}, and \texttt{ms} tags.
-The updated records are then serialized and compressed using the shared BAM writing operation, with the output assembled in QNAME-group order.
+The updated records are then written using the library's BAM writing operation, preserving the original QNAME-group order.
 
 \begin{figure}[!t]
 \centering
 \includegraphics[width=\columnwidth]{figs/swbam_markdup.pdf}
-\caption{Distributed duplicate marking.
-The upper part illustrates the bounded boundary prepass over adjacent rank ranges.
-The enlarged lower part shows alignment positions around a partition boundary, the duplicate-key coordinates used for owner-rank assignment, and the resulting quality-based KEEP/DUP decisions.}
+\caption{Boundary prepass for cross-rank duplicate marking.
+Each rank probes up to 32 BGZF blocks at both ends of its input range.
+Candidates with identical duplicate keys are routed to the same owner rank using their reference and unclipped coordinates, while the original BAM records remain on their source ranks.
+The example illustrates single-end duplicate keys, confirmed duplicate decisions (DUP), and potential winners retained as
+pending candidates for the main pass.}
 \label{fig:swbam-markdup}
 \end{figure}
 
 \textit{Duplicate marking.}
-Duplicate marking identifies records with the same duplicate key and marks all but the highest-scoring candidate as duplicates.
-When scores are tied, QNAME is used as the tie-breaker.
-SWBAM processes coordinate-sorted BAM files using a streaming algorithm with a bounded boundary prepass, while preserving the original input order (Fig.~\ref{fig:swbam-markdup}).
+SWBAM follows the duplicate-marking criteria of SAMtools and extends its coordinate-ordered streaming approach to distributed execution.
+During BAM reading, an application-specific record-level operator extracts duplicate keys and quality-based scores within the CPE kernel described in Section~\ref{sec:library-design}.
+Duplicate keys are constructed using the reference, unclipped coordinates, and orientation of the alignments.
+For paired-end candidates, the \texttt{MC} and \texttt{ms} tags generated by fixmate provide the mate CIGAR and score, avoiding separate mate-record retrieval.
 
-For each input batch, the BAM reading operation decompresses and parses the BGZF blocks.
-The duplicate-marking application supplies an application-specific record-level operator that extracts the duplicate key and quality-based score after parsing.
-This operator is fused into the CPE record-processing kernel, reusing the record-level operator mechanism described in Section~\ref{sec:library-design}.
+A major challenge in distributed duplicate marking is that candidates with identical duplicate keys may reside on different MPI ranks, since unclipped coordinates can differ from the alignment-start coordinates used to partition the input.
+SWBAM assigns each candidate to an owner rank based on the reference and unclipped coordinate of its current alignment, using a global partition-boundary table shared by all ranks.
+For paired-end candidates, both alignment endpoints remain part of the complete duplicate key, but only the endpoint of the current alignment determines its owner rank.
+This ensures that candidates with identical duplicate keys are compared on the same rank.
+Only candidate metadata and source-record identifiers are exchanged, while the original BAM records remain on their source ranks.
 
-For single-end reads, the duplicate key includes the reference, unclipped $5'$ coordinate, and strand.
-For paired-end reads, the complete key contains \texttt{this\_ref}, \texttt{this\_coord}, \texttt{other\_ref}, \texttt{other\_coord}, \texttt{single}, \texttt{leftmost}, and \texttt{orientation}.
-Here, \texttt{this} denotes the current alignment and \texttt{other} denotes its mate.
-The two coordinate fields represent orientation-dependent unclipped endpoints derived from the corresponding alignments and their CIGAR strings, rather than the original BAM \texttt{POS} values.
-The \texttt{MC} and \texttt{ms} tags generated by the preceding fixmate operation provide the mate CIGAR and score required for paired-end processing, avoiding separate mate-record retrieval.
+To reduce cross-rank communication during the main pass, SWBAM first examines up to 32 BGZF blocks at both ends of each rank's input range, processing overlapping blocks only once.
+Let $L$ denote the configured maximum expected read length.
+For a partition boundary at alignment-start coordinate $b$, candidates on the same reference whose alignment starts fall within $[b-L,b+L]$ are identified and compared on their respective owner ranks, as illustrated in Fig.~\ref{fig:swbam-markdup}.
+If the examined blocks cover all relevant candidate regions, both KEEP and DUP decisions can be finalized in advance.
+Otherwise, only confirmed duplicate decisions are finalized, while potential winners remain unresolved for the main pass.
 
-Although the coordinate-sorted input is divided into rank-local ranges according to alignment positions, candidates with identical duplicate keys may originate from different source ranks because the coordinates used in duplicate keys can differ from alignment-start coordinates.
-SWBAM therefore assigns each candidate to an owner rank using the reference and coordinate stored in the current alignment's duplicate key, namely \texttt{this\_ref} and \texttt{this\_coord}.
-Specifically, the owner is determined by the shared global partition-boundary table and these two fields, rather than by the original BAM \texttt{POS}.
+During the main pass, each owner rank maintains a sliding window of unresolved candidates and applies the SAMtools duplicate-comparison rules.
+For candidates whose remaining comparisons are confined to rank $r$ on the current reference, the winning candidate can be finalized when
+\begin{equation}
+    x+L < p_r,
+\end{equation}
+where $x$ is the unclipped coordinate of the current alignment in the duplicate key and $p_r$ is the latest alignment-start coordinate processed by rank $r$.
+This condition requires $L$ to cover the displacement between alignment-start and duplicate-key coordinates.
+SWBAM follows the SAMtools \texttt{-l} convention; an insufficient value of $L$ may cause duplicate candidates outside the comparison window to be missed.
 
-For paired-end candidates, both alignment endpoints remain part of the complete duplicate key, while only the current alignment's endpoint determines the owner rank.
-Since all ranks use the same partition-boundary table, candidates with identical complete duplicate keys necessarily have identical \texttt{this\_ref} and \texttt{this\_coord} values and are therefore mapped to the same owner rank.
-The two alignments of a read pair do not necessarily need to be assigned to the same owner rank; the requirement is that candidates with identical complete duplicate keys are processed together.
+Candidates requiring further cross-rank comparisons are retained until all potentially contributing ranks have advanced beyond the corresponding coordinate thresholds, moved to a later reference, or reached the end of their input.
+When additional boundary tracking is required, ranks exchange their processing progress through MPI collective communication.
+Otherwise, only a global batch-status check is performed.
+Ranks that finish their input early continue participating in collective operations with empty batches.
 
-Each owner maintains the candidate information required for duplicate comparison, including separate states for single-end and paired-end reads and pair-presence information for handling interactions between the two types.
-Only candidate metadata and the information needed to identify their source records are exchanged between ranks, while the original BAM records remain on their source ranks.
-The source rank is retained for applying local decisions or returning remote decisions.
-Candidates sharing a complete duplicate key are compared using their quality-based scores, with QNAME used to break ties.
+Duplicate decisions are returned to the source ranks and applied to the original records.
+By retaining decoded BAM blocks on their source ranks until all corresponding decisions are resolved, SWBAM avoids both full-record redistribution and an additional full-file decoding pass.
+Resolved blocks are compressed using the library's BAM writing operation, overlapping CPE compression with MPE-side candidate processing.
+Unresolved blocks can be temporarily stored when memory is insufficient.
+Since compression may finish out of order, compressed fragments are tracked by their original block indices and fragment positions to preserve the input record order.
 
-To handle duplicate groups spanning rank boundaries, SWBAM first performs a bounded prepass over the input partition boundaries.
-Each rank examines up to 32 BGZF blocks at both ends of its assigned range, processing overlapping blocks only once.
-For a partition boundary at coordinate $b$, the prepass identifies candidates on the same reference whose alignment starts fall within $[b-L,b+L]$ and compares them on their respective owner ranks.
-Here, $b$ and the interval $[b-L,b+L]$ are defined in the input alignment-start coordinate space, whereas \texttt{this\_coord} is the orientation-dependent unclipped coordinate used for owner-rank assignment.
-The resulting boundary plan associates duplicate decisions with their source records.
-If the examined blocks cover all relevant candidate regions, both KEEP and DUP decisions can be finalized.
-Otherwise, only DUP decisions established by observed competing candidates are finalized, while potential winners remain unresolved for the main pass.
-This conservative treatment prevents premature KEEP decisions before all relevant candidates have been considered.
-
-During the main pass, each owner maintains a sliding window of unresolved duplicate keys and their candidate metadata, using reusable hash-table storage and QNAME buffers across batches (Fig.~\ref{fig:swbam-markdup}).
-Incoming candidates are compared with the current highest-scoring candidate for the corresponding key.
-If a new candidate has a higher score, it replaces the current winner, and the previous winner is marked as DUP.
-If scores are tied, the QNAME tie-breaker determines which candidate remains the winner.
-A candidate can be finalized as KEEP once subsequent input records can no longer produce another candidate with the same duplicate key.
+Algorithm~\ref{alg:distributed_markdup} summarizes the distributed duplicate-marking procedure.
+Here, $G$ denotes the global partition-boundary table, $H_r$ stores precomputed boundary decisions, and $g$ indicates whether cross-rank progress tracking is required. $T$ is the common number of iterations, determined by the maximum number of BGZF blocks assigned to any rank. In each iteration, $B_r$ and $C_r$ denote the decoded blocks and extracted candidate metadata, respectively; $P_r$ represents the latest processing progress, and $a_r$ indicates whether the current batch contains input. Ranks with exhausted input still participate using empty batches. Finally, $ok_r$ and $ok$ denote the local and global success statuses, $S$ stores gathered progress states, and $D_r$ contains the resulting duplicate decisions.
 
 \begin{algorithm}[!t]
 \caption{Distributed duplicate marking on rank $r$}
@@ -359,111 +365,51 @@ A candidate can be finalized as KEEP once subsequent input records can no longer
 \hspace*{\algorithmicindent}\textbf{Input:}
 Coordinate-sorted BAM blocks; read-length bound $L$\\
 \hspace*{\algorithmicindent}\textbf{Output:}
-Rank-local duplicate-marked BGZF body
+Rank-local duplicate-marked BAM data
 \begin{algorithmic}[1]
 \State $E_r \gets \Call{ProbeRankEnds}{32}$
 \State $G \gets \Call{AllGatherRankStarts}{E_r}$
-\Comment{Global partition-boundary table}
 \State $H_r \gets \Call{BuildBoundaryPlan}{E_r,G,L}$
 \State $g \gets \Call{GlobalTrackingRequired}{H_r}$
-\Comment{Identical on all ranks}
-\State Initialize candidate window $W_r$, pending-block queue $Q_r$, and output $O_r$
+\State Initialize candidate window $W_r$, pending blocks $Q_r$, and output $O_r$
 \State $T \gets \left\lceil \Call{AllReduceMax}{n_r}/64 \right\rceil$
-\Comment{$n_r$: local BGZF block count}
-
+\Comment{$n_r$: local block count}
 \For{$t=1,\ldots,T$}
-    \State $(B_r,C_r,\mathit{tid}_r,p_r,\mathit{active}_r)
-        \gets \Call{DecodeAndExtract}{t}$
-    \Comment{$B_r$: decoded blocks; $C_r$: candidate metadata; $active_r=0$ for an empty batch after EOF}
-    \State $P_r \gets (\mathit{tid}_r,p_r)$
-    \Comment{Reference ID and alignment-start progress}
-    \State $\mathit{local\_ok}_r \gets
-        \Call{RegisterBatch}{B_r,C_r,H_r,Q_r}$
-    \Comment{Retain blocks and install boundary decisions}
-    \If{$g$}
-        \State $(\mathit{global\_ok},S) \gets$
-            \Comment{$S$: gathered per-rank progress and activity states}
-        \Statex \hspace{\algorithmicindent}
-            $\Call{AllGatherProgress}{\mathit{local\_ok}_r,P_r,\mathit{active}_r}$
-    \Else
-        \State $\mathit{global\_ok} \gets
-            \Call{AllRanksOK}{\mathit{local\_ok}_r}$
-    \EndIf
-    \If{\textbf{not} $\mathit{global\_ok}$}
+    \State $(B_r,C_r,P_r,a_r) \gets \Call{DecodeAndExtract}{t}$
+    \State $ok_r \gets \Call{RegisterBatch}{B_r,C_r,H_r,Q_r}$
+    \State $(ok,S) \gets \Call{CheckBatchAndProgress}{ok_r,P_r,a_r,g}$
+    \If{\textbf{not} $ok$}
         \State \Return failure
     \EndIf
-    \State $C_r \gets
-        \Call{RemoveHandledCandidates}{C_r,H_r}$
-    \State $C_r^{\mathrm{owner}} \gets
-        \Call{RouteCandidates}{C_r,G}$
-    \Comment{Route by \texttt{this\_ref} and \texttt{this\_coord}}
-    \State $D_r \gets
-        \Call{UpdateWindows}{W_r,C_r^{\mathrm{owner}},P_r,L}$
-    \Comment{$D_r$: decisions grouped by source rank}
+    \State $C_r \gets \Call{RemoveHandledCandidates}{C_r,H_r}$
+    \State $C_r^{\mathrm{owner}} \gets \Call{RouteCandidates}{C_r,G}$
+    \State $D_r \gets \Call{UpdateWindows}{W_r,C_r^{\mathrm{owner}},P_r,L}$
     \If{$g$}
-        \State $D_r \gets D_r \cup
-            \Call{ReleaseSafeBoundaries}{W_r,G,S,L}$
+        \State $D_r \gets D_r \cup \Call{ReleaseSafeBoundaries}{W_r,G,S,L}$
     \EndIf
     \State \Call{ApplyDecisions}{$D_r,Q_r$}
-    \Comment{Apply local and return remote decisions}
     \State \Call{AdvanceResolvedOutput}{$Q_r,O_r$}
-    \Comment{Compress resolved blocks and reclaim buffers}
 \EndFor
 \State \Call{ValidateRankBoundaries}{}
-\Comment{Check coordinate order across rank boundaries}
 \State $D_r \gets \Call{FinalizeRemainingWinners}{W_r}$
 \State \Call{ApplyDecisions}{$D_r,Q_r$}
 \State \Call{FinishOutput}{$Q_r,O_r$}
-\Comment{Drain pending blocks in original input order}
 \end{algorithmic}
 \end{algorithm}
 
-For an interior key on the current reference whose remaining comparisons are confined to rank $r$, the current winner can be finalized when:
-
-\begin{equation}
-    x+L < p_r,
-\end{equation}
-
-where $x$ is the coordinate stored in the current alignment's duplicate key, and $p_r$ is the latest alignment-start coordinate processed by rank $r$.
-This condition ensures that subsequent records within the rank can no longer contribute to the same duplicate key, provided that $L$ covers the displacement between alignment-start and duplicate-key coordinates.
-SWBAM follows the SAMtools \texttt{-l} convention and uses the default value of 300 bp ($L=300$~bp) in all experiments.
-The value of $L$ controls candidate retention and boundary tracking, but does not affect duplicate-key construction or equality.
-An insufficient value of $L$ may cause duplicate candidates outside the comparison window to be missed.
-
-Candidates that may still require cross-rank comparisons are retained in persistent boundary tables until all potentially contributing ranks have advanced beyond the corresponding release thresholds, moved to a later reference, or reached EOF.
-Boundary-plan construction uses MPI reductions to establish globally consistent \texttt{enabled} and \texttt{conservative} flags, while the stored decisions remain rank-local.
-For plan $H_r$, these flags define the fixed tracking condition $g=\neg H_r.\mathrm{enabled}\lor H_r.\mathrm{conservative}$.
-All ranks therefore take the same branch in each iteration: \texttt{MPI\_Allgather} exchanges processing progress and batch status when $g$ is true, while \texttt{MPI\_Allreduce} checks whether batch registration succeeded otherwise.
-Both paths return a global status result, and processing stops if any rank reports failure.
-Ranks that exhaust their input continue participating in the collective operations with empty batches until all iterations are completed.
-
-The original decoded blocks remain on their source ranks, avoiding the redistribution of complete BAM records and an additional full-file decoding pass.
-Records are initially assigned provisional KEEP states, while unresolved candidates and records awaiting remote decisions remain pending.
-A block is compressed only after all its record decisions have been resolved.
-Since compression may finish out of order, SWBAM tracks each compressed fragment by its input-block index and fragment position, then assembles the fragments in the original input order.
-Decoded buffers are retained until their compression tasks complete, while unresolved blocks can be staged temporarily under buffer pressure.
-SWBAM also overlaps CPE compression with MPE-side candidate processing to reduce idle time.
-The shared BAM writing operation handles compression and output generation, while the duplicate-marking application manages candidate comparisons, boundary information, MPI decisions, pending blocks, and output ordering.
-
 \subsubsection{Deduplication Workflow}
-SWBAM combines QNAME collation, fixmate, coordinate sorting, and duplicate marking into a complete four-stage deduplication workflow.
-These operations execute in a fixed order because each stage prepares the input required by the next.
-Collation first groups records by QNAME, allowing fixmate to update mate information using complete read groups.
-Fixmate then updates mate-related fields and tags, with mate-score calculation enabled to generate the information required for paired-end duplicate marking.
-The updated records are subsequently sorted by genomic coordinate, providing the ordered input required by duplicate marking.
-Finally, duplicate marking compares candidate records and generates the duplicate-marked BAM file.
+SWBAM integrates QNAME collation, fixmate, coordinate sorting, and duplicate marking into a complete distributed deduplication workflow.
+Collation groups records by QNAME, enabling fixmate to update mate-related fields and tags, including the mate scores required for paired-end duplicate marking.
+The updated records are then sorted by genomic coordinate before duplicate marking.
 
-Each stage uses the corresponding SWBAM application and reuses the library's BAM reading and writing operations.
-The output of each stage is written to an intermediate BAM file and passed to the next stage.
-The workflow therefore produces collated, fixmate-updated, and coordinate-sorted intermediate files before generating the final duplicate-marked BAM file.
-Intermediate files can be removed automatically after use or retained for debugging and validation.
-Memory limits and compression settings are propagated to the relevant stages, allowing sorting and collation to use their external-memory implementations when necessary.
+All four stages reuse the library's BAM reading and writing operations and execute in a distributed manner.
+The intermediate BAM file generated by each stage is used as input to the next stage and can be automatically removed after use or retained for validation.
+Memory limits and compression settings are passed to the relevant stages, with sorting and collation supporting external-memory execution when the available memory is insufficient.
 
 \section{Results}
-\subsection{Overview}
-We evaluate library I/O performance, eight applications, and a four-stage deduplication workflow on a Sunway server and an AMD EPYC x86 server (Table~\ref{tab:platforms}).
-Each Sunway server node provides six CGs, each containing one MPE and 64 CPEs.
-The library benchmarks use 1, 2, 4, and 6 active CGs on one node, and 12 active CGs across two nodes.
+\subsection{Experimental Setup}
+We evaluate SWBAM in terms of library performance and scalability, the performance of eight individual applications, and the runtime of the complete four-stage deduplication workflow. Experiments are conducted on Sunway and AMD EPYC x86 servers, whose configurations are listed in Table~\ref{tab:platforms}.
+Each Sunway node contains six CGs, with one MPE and 64 CPEs per CG. The library scalability experiments use 1, 2, 4, and 6 CGs on a single node and 12 CGs across two nodes. The application and workflow experiments use six MPI ranks on one Sunway node, utilizing all six MPEs and 384 CPEs. SAMtools 1.20 with HTSlib 1.20 serves as the baseline for all benchmarks on the 128-core x86 server. We additionally compare the BAM I/O library with RabbitBAM (v0.1.1) on the same x86 server using its native batch interface.
 
 \begin{table}[!t]
 \centering
@@ -475,7 +421,7 @@ The library benchmarks use 1, 2, 4, and 6 active CGs on one node, and 12 active 
 \toprule
 Specification & \shortstack{Sunway server\\(SWBAM)} & \shortstack{AMD server\\(SAMtools/RabbitBAM)} \\
 \midrule
-CPU      & Sunway & AMD EPYC 7T83 $\times$ 2 \\
+CPU      & SW26010-Pro & AMD EPYC 7T83 $\times$ 2 \\
 Cores    & 6 MPE + 384 CPE & 128 physical cores \\
 Memory   & 96 GB & 251 GiB \\
 Storage  & Shared file system & 7.0 TiB NVMe SSD \\
@@ -485,11 +431,7 @@ Compiler & SWGCC 7.1.0 & GCC 8.5.0 \\
 \end{tabular}
 \end{table}
 
-The application benchmarks use six ranks on a single node, utilizing all six CGs and totaling six MPEs and 384 CPEs.
-SAMtools 1.20 with HTSlib 1.20 runs on an x86 server with 128 physical CPU cores.
-RabbitBAM runs on the same x86 server using its native batch interface and the best measured worker-thread configuration for each dataset and benchmark.
-
-Three datasets cover human and mouse paired-end sequencing data (Table~\ref{tab:datasets}).
+We use three paired-end sequencing datasets spanning human and mouse genomes (Table~\ref{tab:datasets}). D1 contains 126-bp human whole-exome reads from sample EA\_N\_1, D2 contains 150-bp human whole-genome reads from sample HG002, and D3 contains 100-bp mouse reads (\textit{Mus musculus}). We align the human and mouse reads to GRCh38 and GRCm39, respectively, using BWA-MEM 0.7.18~\cite{li2013bwamem}, and sort the resulting BAM files by coordinate. The three BAM files contain approximately 165-365 million records, with compressed sizes ranging from 9.89 to 35.26~GB. Both platforms use identical initial BAM files, as verified by SHA-256 checksums.
 
 \begin{table}[!t]
 \centering
@@ -508,275 +450,240 @@ D3 & SRR7768905  & Mouse & 165,373,770 & 100 & 14.61 \\
 \end{tabular}
 \end{table}
 
-D1 contains 126-bp human whole-exome reads from sample EA\_N\_1, while D2 contains 150-bp human whole-genome reads from sample HG002.
-We align D1 and D2 to GRCh38 using BWA-MEM 0.7.18~\cite{li2013bwamem} and sort the resulting BAM files by coordinate.
-D3 consists of 100-bp paired-end mouse reads (\textit{Mus musculus}).
-We align D3 to GRCm39 using BWA-MEM 0.7.18 and sort the resulting BAM by coordinate.
-For each dataset, both platforms use an identical initial coordinate-sorted BAM file, verified by SHA-256 checksums.
-The reported file sizes are compressed sizes in decimal GB.
+We measure the end-to-end runtime of SWBAM, including computation, communication, file I/O, MPI initialization and finalization, and all required output processing.
+The reported runtime is the maximum elapsed time across MPI ranks.
+MPI initialization and finalization introduce a nearly constant overhead of approximately 7~s per invocation, which accounts for a larger fraction of the total runtime for shorter workloads.
+To further examine the scalability of the SWBAM library, we also report processing time excluding MPI initialization and finalization.
+For both SAMtools and RabbitBAM, we measure the wall-clock time of the entire execution.
+Unless otherwise stated, all reported runtimes and speedups are based on end-to-end measurements.
 
-We measure SWBAM processing time and full MPI end-to-end time separately.
-Processing time starts when \texttt{MPI\_Init} returns and ends immediately before \texttt{MPI\_Finalize} is called.
-Full MPI end-to-end time starts immediately before \texttt{MPI\_Init} and ends immediately after \texttt{MPI\_Finalize} returns.
-Both metrics use the maximum elapsed time across ranks and include computation, communication, I/O, final compression, output assembly, and workspace cleanup.
-In our measurements, the combined overhead of MPI initialization and finalization is approximately 7 s per invocation.
-This overhead accounts for a decreasing proportion of the total runtime as dataset size increases.
-Unless otherwise stated, all reported SWBAM runtimes represent the full MPI end-to-end execution time, including MPI initialization and finalization.
-SAMtools is measured using process wall time, including buffered NVMe file I/O.
-For each dataset and operation, SAMtools uses the best-performing thread count among the tested settings.
-BAM output uses compression level 1.
-For collation, SWBAM uses 66 logical QNAME hash bins, whereas SAMtools uses 66 temporary bin files (\texttt{-n 66}).
+For each dataset and benchmark, we evaluate different worker-thread counts for SAMtools and tune the decompression and compression thread counts, CPU affinity, and memory placement for RabbitBAM.
+Each baseline uses the configuration that achieves the lowest median runtime across repeated runs.
+All experiments were repeated three times, and the median runtime is reported.
+All BAM files are written at compression level~1.
+For QNAME collation, SWBAM uses 66 logical hash bins, while SAMtools uses 66 temporary bins (\texttt{-n 66}).
+For duplicate marking, both SWBAM and SAMtools use a maximum expected read length of 300~bp.
 
-For each dataset and operation, we select the configuration with the lowest median runtime over repeated runs by sweeping the number of SAMtools worker threads and jointly tuning RabbitBAM's decompression and compression thread counts, while also evaluating its CPU and memory placement.
-The reported cross-platform speedups reflect the respective hardware and storage configurations rather than software-only performance differences.
-We validated all SWBAM library and application experiments against SAMtools on D1--D3.
-Record counts and operation-specific statistics matched those of SAMtools.
-For file-producing operations, record contents and auxiliary tags matched after excluding \texttt{@PG} header entries and accounting for operation-specific ordering differences.
-Duplicate-marking flags also matched.
+We validate the results of SWBAM against those of SAMtools across all three datasets.
+SWBAM produces identical record counts and operation-specific statistics.
+For operations that generate output files, the record contents and auxiliary tags also match those produced by SAMtools, accounting for operation-specific differences in record order.
+Header comparisons exclude the \texttt{@PG} entries, which contain program-specific information.
+For duplicate marking, SWBAM produces identical duplicate flags to those of SAMtools.
 
 \subsection{Performance of the SWBAM Library}
-We evaluate the scalability of SWBAM's BAM I/O library using two benchmarks: read-only record counting and unfiltered read-and-write.
-The read-only benchmark decompresses BGZF blocks, parses BAM records into reusable \texttt{bam1\_t} objects, and counts them.
-The read-and-write benchmark additionally packs, serializes, and compresses all records before writing a complete BAM file.
-Fig.~\ref{fig:library-io} reports throughput for both the end-to-end interval, including MPI initialization and finalization, and the processing interval, excluding these phases.
+We evaluate the BAM I/O library using two benchmarks: read-only record counting and unfiltered read-and-write processing. The read-only benchmark includes BGZF decompression, BAM parsing into reusable \texttt{bam1\_t} objects, and record counting. The read-and-write benchmark additionally organizes, serializes, and compresses all records to generate a complete BAM file. Fig.~\ref{fig:library-io} presents throughput for both processing and end-to-end execution.
 
-SWBAM achieves near-linear processing-phase scaling from one to twelve active CGs, with speedups of 10.77--10.90$\times$ for read-only processing and 11.54--11.58$\times$ for read-and-write processing, corresponding to approximately 90\% and 96\% parallel efficiency, respectively.
-This scalability is achieved by distributing contiguous BGZF input ranges across MPI ranks and exploiting block-level parallelism within each CG, while double buffering overlaps MPE-side data movement with CPE execution.
-Although read-and-write processing introduces additional packing, serialization, compression, and output assembly, these operations remain largely rank-local.
-In particular, final output assembly exchanges output sizes rather than record payloads, avoiding inter-rank record redistribution.
-MPI initialization and finalization, however, introduce an approximately 7-s overhead per invocation, substantially reducing end-to-end scaling for shorter workloads.
-Consequently, the one-to-twelve-CG speedups decrease to 2.55--4.43$\times$ for read-only processing and 5.13--7.99$\times$ for read-and-write processing, corresponding to end-to-end parallel efficiencies of approximately 21\%--37\% and 43\%--67\%, respectively.
-This overhead is particularly evident in short read-only executions: for example, D1 requires only 1.38 s for processing at twelve CGs, compared with 8.53 s for the full MPI interval.
-Longer read-and-write workloads amortize the fixed MPI overhead more effectively, highlighting the distinction between the scalability of BAM processing and the additional cost of MPI startup and shutdown.
+To examine the scalability of the BAM I/O library itself, we first analyze the results excluding MPI initialization and finalization.
+When scaling from 1 to 12 CGs, SWBAM achieves near-linear speedups across all three datasets: 10.77--10.90$\times$ for the read-only benchmark and 11.54--11.58$\times$ for the read-and-write benchmark, corresponding to parallel efficiencies of approximately 90\% and 96\%, respectively.
+The library maintains high parallel efficiency even when execution extends across two nodes.
+This scalability is achieved by distributing contiguous BGZF ranges across MPI ranks, exploiting block-level parallelism within each CG, and overlapping MPE-side I/O with CPE computation.
+For read-and-write operations, serialization and compression are performed independently within each rank, while final output assembly requires only the exchange of output sizes rather than record data.
 
-We further compare SWBAM with SAMtools and RabbitBAM at six active CGs (Table~\ref{tab:library-io-comparison}).
-Excluding MPI initialization and finalization, SWBAM achieves speedups of 3.82--4.35$\times$ and 2.77--3.41$\times$ over SAMtools for read-only and read-and-write processing, respectively, and 2.44--3.34$\times$ and 1.72--3.26$\times$ over RabbitBAM.
-These gains primarily result from distributing record processing across MPI ranks and CPEs.
-Unlike SAMtools, which retains record traversal on its main thread, SWBAM performs decompression and record parsing on CPEs.
-Compared with RabbitBAM, SWBAM avoids intermediate record-block assembly during reading and integrates serialization and compression within the same CPE kernel during writing, reducing intermediate data handling and scheduling overhead.
-When MPI initialization and finalization are included, the speedups over SAMtools decrease to 1.12--1.93$\times$ and 1.77--2.19$\times$, respectively, while those over RabbitBAM are 0.64--1.24$\times$ and 1.16--1.82$\times$.
-RabbitBAM remains faster on D1 and D3 for read-only processing, whereas SWBAM retains an advantage for read-and-write processing across all three datasets, highlighting the impact of MPI startup and shutdown on shorter workloads.
+In terms of end-to-end performance, including MPI initialization and finalization, SWBAM achieves speedups of 2.55--4.43$\times$ for the read-only benchmark and 5.13--7.99$\times$ for the read-and-write benchmark when scaling from 1 to 12 CGs.
+The corresponding parallel efficiencies are approximately 21\%--37\% and 43\%--67\%, respectively.
+The nearly constant MPI initialization and finalization overhead becomes increasingly pronounced as the actual BAM processing time decreases.
+For example, the read-only benchmark on D1 takes 1.38~s excluding MPI initialization and finalization at 12 CGs, compared with an end-to-end runtime of 8.53~s.
+Read-and-write workloads amortize this overhead more effectively due to the additional work involved in serialization, compression, and output I/O.
 
 \begin{figure}[!t]
 \centering
-\includegraphics[width=\columnwidth]{figs/swbam_library_io_processing_large.pdf}
+\includegraphics[width=\columnwidth]{figs/swbam_library_io.pdf}
 \caption{SWBAM library throughput on D1--D3.
-The top and bottom rows show read-only and read-and-write performance, respectively.
-End-to-end throughput uses the interval from immediately before \texttt{MPI\_Init} to immediately after \texttt{MPI\_Finalize}; processing throughput excludes MPI initialization and finalization.
-Throughput in M records/s is calculated as $N/(10^6 T)$, where $N$ is the input BAM record count and T is the runtime of the corresponding interval.}
+The top and bottom rows show the read-only and read-and-write benchmarks, respectively.
+The left column reports end-to-end throughput, including MPI initialization and finalization, while the right column reports throughput excluding these phases.
+Throughput is calculated as $N/(10^6 T)$ in millions of records per second, where $N$ is the number of input BAM records and $T$ is the runtime measured over the corresponding interval.}
 \label{fig:library-io}
 \end{figure}
 
+For a single-node performance comparison, we evaluate SWBAM using six CGs on one Sunway node against SAMtools and RabbitBAM on the 128-core x86 server (Table~\ref{tab:library-io-comparison}).
+In terms of end-to-end performance, SWBAM outperforms SAMtools across all three datasets, achieving speedups of 1.12--1.93$\times$ for the read-only benchmark and 1.77--2.19$\times$ for the read-and-write benchmark.
+Compared with RabbitBAM, the corresponding speedups are 0.64--1.24$\times$ and 1.16--1.82$\times$, respectively.
+Although RabbitBAM is faster in the read-only benchmark on D1 and D3, SWBAM consistently outperforms both baselines in the read-and-write benchmark across all three datasets.
+
+The relatively modest end-to-end speedups for the read-only benchmark are largely attributable to the fixed overhead of MPI initialization and finalization, which accounts for a substantial fraction of the SWBAM runtime.
+When this overhead is excluded from SWBAM runtimes, SWBAM is 3.82--4.35$\times$ faster than SAMtools and 2.44--3.34$\times$ faster than RabbitBAM for the read-only benchmark.
+For the read-and-write benchmark, the corresponding speedups are 2.77--3.41$\times$ and 1.72--3.26$\times$.
+These results highlight the efficiency of SWBAM's parallel BAM I/O operations on a single Sunway node.
+Unlike SAMtools, which retains record traversal on a main thread, SWBAM distributes record traversal and processing across MPI ranks and CPEs.
+Compared with RabbitBAM, SWBAM avoids intermediate record-block assembly during reading and fuses serialization and compression within a single CPE kernel during writing.
+These optimizations reduce intermediate data movement and enable parallel execution across a larger portion of the BAM I/O path.
+
 \begin{table}[!t]
 \centering
-\begin{threeparttable}
-\caption{BAM I/O runtime comparison and full-MPI speedups at six active CGs}
+\caption{End-to-end BAM I/O performance with SWBAM using six CGs.}
 \label{tab:library-io-comparison}
 \scriptsize
 \setlength{\tabcolsep}{1.5pt}
 \begin{tabular*}{\columnwidth}{@{\extracolsep{\fill}}llrrrrr@{}}
 \toprule
-Dataset & Mode & SAMtools & RabbitBAM &
-SWBAM &
-\shortstack{SAMtools/\\SWBAM} &
-\shortstack{RabbitBAM/\\SWBAM} \\
+& & \multicolumn{3}{c}{Runtime (s)}
+& \multicolumn{2}{c}{Speedup ($\times$)} \\
+\cmidrule(lr){3-5}
+\cmidrule(lr){6-7}
+Dataset & Mode & SAMtools & RabbitBAM & SWBAM
+& \shortstack{over\\SAMtools}
+& \shortstack{over\\RabbitBAM} \\
 \midrule
-D1 & Read-only      & 11.36 & 8.72  & 9.74  & 1.17 & 0.90 \\
-D1 & Read-and-write & 31.29 & 18.97 & 16.32 & 1.92 & 1.16 \\
+D1 & Read-only      & 11.36 & \textbf{8.72} & 9.74 & 1.17 & 0.90 \\
+D1 & Read-and-write & 31.29 & 18.97 & \textbf{16.32} & 1.92 & 1.16 \\
 \midrule
-D2 & Read-only      & 27.72 & 17.84 & 14.38 & 1.93 & 1.24 \\
-D2 & Read-and-write & 75.79 & 47.02 & 34.56 & 2.19 & 1.36 \\
+D2 & Read-only      & 27.72 & 17.84 & \textbf{14.38} & 1.93 & 1.24 \\
+D2 & Read-and-write & 75.79 & 47.02 & \textbf{34.56} & 2.19 & 1.36 \\
 \midrule
-D3 & Read-only      & 10.84 & 6.21  & 9.68  & 1.12 & 0.64 \\
-D3 & Read-and-write & 28.56 & 29.40 & 16.15 & 1.77 & 1.82 \\
+D3 & Read-only      & 10.84 & \textbf{6.21} & 9.68 & 1.12 & 0.64 \\
+D3 & Read-and-write & 28.56 & 29.40 & \textbf{16.15} & 1.77 & 1.82 \\
 \bottomrule
 \end{tabular*}
-\begin{tablenotes}[flushleft]
-\scriptsize
-\item Runtimes are in seconds.
-SWBAM runtimes represent full MPI end-to-end execution times, including MPI initialization and finalization.
-SAMtools uses its best measured thread setting, and RabbitBAM uses its tuning-selected configuration.
-The last two columns report speedup ratios.
-\end{tablenotes}
-\end{threeparttable}
 \end{table}
 
 \subsection{Performance of SWBAM Applications}
 \subsubsection{Rank-Local BAM/SAM Operations}
-Despite an additional overhead of approximately 7 s for MPI initialization and finalization, SWBAM achieves speedups of 1.03--4.61$\times$ across the four rank-local operations (Table~\ref{tab:streaming-bam}), with the largest gain in BAM-to-SAM conversion.
-The measured speedups reflect both the parallelism of each operation and the overhead of MPI startup and shutdown, particularly for shorter workloads.
+Table~\ref{tab:streaming-bam} compares SWBAM and SAMtools for flag statistics, MAPQ filtering, and format conversion. SWBAM achieves lower end-to-end runtimes in all twelve comparisons, with speedups ranging from 1.03$\times$ to 4.61$\times$. 
+The performance gains vary with the amount of record processing and output generation required by each operation.
 
 \begin{table}[!t]
 \centering
-\begin{threeparttable}
-\caption{Runtime comparison of rank-local BAM/SAM operations}
+\caption{End-to-end runtime comparison of rank-local BAM/SAM operations.}
 \label{tab:streaming-bam}
 \footnotesize
 \setlength{\tabcolsep}{3pt}
 \begin{tabular*}{\columnwidth}{@{\extracolsep{\fill}}lrrr@{}}
 \toprule
-Application & SAMtools & SWBAM & Speedup \\
+& \multicolumn{2}{c}{Runtime (s)} & \\
+\cmidrule(lr){2-3}
+Application & SAMtools & SWBAM & Speedup ($\times$) \\
 \midrule
 \multicolumn{4}{c}{Dataset D1} \\
 \midrule
-Flag statistics & 12.24 & \textbf{10.66} & 1.15 \\
-MAPQ $\geq 30$ filtering & 31.27 & \textbf{16.51} & 1.89 \\
-BAM-to-SAM & 77.17 & \textbf{21.01} & 3.67 \\
-SAM-to-BAM & 38.01 & \textbf{19.36} & 1.96 \\
+Flag statistics       & 12.24 & \textbf{10.66} & 1.15 \\
+MAPQ filtering & 31.27 & \textbf{16.51} & 1.89 \\
+BAM-to-SAM            & 77.17 & \textbf{21.01} & 3.67 \\
+SAM-to-BAM            & 38.01 & \textbf{19.36} & 1.96 \\
 \midrule
 \multicolumn{4}{c}{Dataset D2} \\
 \midrule
-Flag statistics & 29.30 & \textbf{16.07} & 1.82 \\
-MAPQ $\geq 30$ filtering & 70.59 & \textbf{31.77} & 2.22 \\
-BAM-to-SAM & 182.33 & \textbf{39.59} & 4.61 \\
-SAM-to-BAM & 111.65 & \textbf{37.85} & 2.95 \\
+Flag statistics       & 29.30  & \textbf{16.07} & 1.82 \\
+MAPQ filtering & 70.59  & \textbf{31.77} & 2.22 \\
+BAM-to-SAM            & 182.33 & \textbf{39.59} & 4.61 \\
+SAM-to-BAM            & 111.65 & \textbf{37.85} & 2.95 \\
 \midrule
 \multicolumn{4}{c}{Dataset D3} \\
 \midrule
-Flag statistics & 10.94 & \textbf{10.59} & 1.03 \\
-MAPQ $\geq 30$ filtering & 25.28 & \textbf{16.12} & 1.57 \\
-BAM-to-SAM & 58.92 & \textbf{18.60} & 3.17 \\
-SAM-to-BAM & 48.86 & \textbf{21.62} & 2.26 \\
+Flag statistics       & 10.94 & \textbf{10.59} & 1.03 \\
+MAPQ filtering & 25.28 & \textbf{16.12} & 1.57 \\
+BAM-to-SAM            & 58.92 & \textbf{18.60} & 3.17 \\
+SAM-to-BAM            & 48.86 & \textbf{21.62} & 2.26 \\
 \bottomrule
 \end{tabular*}
-\begin{tablenotes}[flushleft]
-\scriptsize
-\item Runtimes are in seconds.
-SAMtools uses its best measured thread setting.
-Timing and storage conditions follow the overview.
-\end{tablenotes}
-\end{threeparttable}
 \end{table}
 
-Flag statistics achieves speedups of 1.03--1.82$\times$, benefiting from parallel BGZF decoding, record parsing, and flag accumulation on CPEs, whereas SAMtools retains record traversal and counter updates on its main thread.
-MAPQ filtering achieves speedups of 1.57--2.22$\times$ because, unlike flag statistics, it requires retained records to undergo serialization and BGZF compression.
-Since 81.28--95.82\% of input records pass the filtering threshold, substantial output processing remains.
-Although both implementations parallelize BGZF compression, SWBAM additionally performs record packing and final output assembly.
+For flag statistics, SWBAM achieves end-to-end speedups of 1.03--1.82$\times$.
+Unlike SAMtools, which traverses records and updates counters on its main thread, SWBAM distributes these operations across MPI ranks and integrates flag accumulation into the parallel BAM reading operation on CPEs.
+The relatively short runtimes of flag statistics, however, make the overhead of MPI initialization and finalization more pronounced, limiting the observed speedups.
+For MAPQ filtering, SWBAM achieves speedups of 1.57--2.22$\times$.
+Across D1--D3, 81.28\%--95.82\% of the input records satisfy the filtering threshold of MAPQ $\geq 30$, making output processing a substantial part of the workload.
+SWBAM benefits from the integration of record filtering into the BAM reading operation and the efficient handling of retained records through the parallel BAM writing operation.
 
-BAM-to-SAM achieves the highest speedups, ranging from 3.17$\times$ to 4.61$\times$.
-This advantage stems from distributing the complete record-processing path across six ranks, with CPEs performing record construction and parallel SAM formatting through batch-level record-reference handoff.
-SAMtools also parallelizes SAM formatting, but retains main-thread record traversal and submission to an ordered output dispatcher.
-The resulting advantage therefore reflects differences in the organization of the end-to-end conversion process rather than formatting parallelism alone.
-SAM-to-BAM achieves speedups of 1.96$\times$, 2.95$\times$, and 2.26$\times$ on D1, D2, and D3, respectively.
-Both implementations parallelize SAM parsing and BGZF compression.
-SWBAM distributes parsing and compression across rank-local CPE execution, whereas SAMtools uses a shared worker pool but retains main-thread record submission and BAM serialization.
+Among the evaluated rank-local applications, BAM-to-SAM conversion achieves the largest speedups, ranging from 3.17$\times$ to 4.61$\times$.
+On D2, SWBAM reduces the runtime from 182.33 to 39.59~s.
+Although SAMtools parallelizes BGZF decompression and SAM formatting, record traversal and dispatch remain on its main thread.
+SWBAM distributes the conversion workload across MPI ranks, performs BAM parsing and SAM formatting in parallel on CPEs, and passes batches of record references directly between the BAM reading and SAM writing operations.
+This design enables parallel record processing while reducing intermediate data handling between the two operations.
+For SAM-to-BAM conversion, SWBAM achieves speedups of 1.96--2.95$\times$.
+In addition to parallelizing SAM parsing and BGZF compression, as SAMtools does, SWBAM integrates record serialization into the parallel BAM writing operation on CPEs, further reducing record-level processing on the MPEs.
 
 \subsubsection{Cross-Rank BAM Operations}
-Despite an additional overhead of approximately 7 s for MPI initialization and finalization, SWBAM achieves speedups of 1.33--3.32$\times$ across the four cross-rank operations.
-Coordinate sorting benefits most consistently, whereas duplicate marking exhibits the strongest dataset dependence.
-These differences reflect the varying degrees of parallelism exposed by each operation and the costs of maintaining operation-specific state across batches and ranks.
+SWBAM also outperforms SAMtools in all twelve comparisons for cross-rank operations, with speedups ranging from 1.33$\times$ to 3.32$\times$ (Table~\ref{tab:distributed-bam}). Unlike rank-local operations, these applications require record redistribution or coordination of record dependencies across ranks. Their performance therefore depends on both the efficiency of BAM I/O and the distributed algorithms used for each operation.
 
 \begin{table}[!t]
 \centering
-\begin{threeparttable}
-\caption{Runtime comparison of cross-rank BAM operations}
+\caption{End-to-end runtime comparison of cross-rank BAM operations.}
 \label{tab:distributed-bam}
 \footnotesize
 \setlength{\tabcolsep}{3pt}
 \begin{tabular*}{\columnwidth}{@{\extracolsep{\fill}}lrrr@{}}
 \toprule
-Application & SAMtools & SWBAM & Speedup \\
+& \multicolumn{2}{c}{Runtime (s)} & \\
+\cmidrule(lr){2-3}
+Application & SAMtools & SWBAM & Speedup ($\times$) \\
 \midrule
 \multicolumn{4}{c}{Dataset D1} \\
 \midrule
-QNAME collation & 172.52 & \textbf{66.94} & 2.58 \\
-Fixmate & 75.58 & \textbf{43.28} & 1.75 \\
+QNAME collation    & 172.52 & \textbf{66.94} & 2.58 \\
+Fixmate            & 75.58  & \textbf{43.28} & 1.75 \\
 Coordinate sorting & 165.47 & \textbf{58.09} & 2.85 \\
-Duplicate marking & 139.54 & \textbf{53.55} & 2.61 \\
+Duplicate marking  & 139.54 & \textbf{53.55} & 2.61 \\
 \midrule
 \multicolumn{4}{c}{Dataset D2} \\
 \midrule
-QNAME collation (external) & 439.30 & \textbf{164.51} & 2.67 \\
-Fixmate & 177.37 & \textbf{91.81} & 1.93 \\
+QNAME collation (external)    & 439.30 & \textbf{164.51} & 2.67 \\
+Fixmate                       & 177.37 & \textbf{91.81}  & 1.93 \\
 Coordinate sorting (external) & 520.79 & \textbf{157.09} & 3.32 \\
-Duplicate marking & 302.13 & \textbf{138.26} & 2.19 \\
+Duplicate marking             & 302.13 & \textbf{138.26} & 2.19 \\
 \midrule
 \multicolumn{4}{c}{Dataset D3} \\
 \midrule
-QNAME collation & 154.33 & \textbf{63.84} & 2.42 \\
-Fixmate & 67.60 & \textbf{40.53} & 1.67 \\
+QNAME collation    & 154.33 & \textbf{63.84} & 2.42 \\
+Fixmate            & 67.60  & \textbf{40.53} & 1.67 \\
 Coordinate sorting & 163.51 & \textbf{53.58} & 3.05 \\
-Duplicate marking & 132.50 & \textbf{99.62} & 1.33 \\
+Duplicate marking  & 132.50 & \textbf{99.62} & 1.33 \\
 \bottomrule
 \end{tabular*}
-\begin{tablenotes}[flushleft]
-\scriptsize
-\item Runtimes are in seconds.
-SWBAM uses in-memory collation and sorting on D1 and D3, and an 8-GiB per-rank workspace on D2.
-SAMtools sorting uses in-memory processing on D1 and D3 and a nominal 48-GiB record arena on D2, while collation uses temporary files without a corresponding \texttt{-m} setting.
-\end{tablenotes}
-\end{threeparttable}
 \end{table}
 
-Coordinate sorting achieves speedups of 2.85--3.32$\times$.
-Although SAMtools parallelizes radix sorting and BGZF I/O, its main thread still loads records into a shared memory arena and drives the final heap merge.
-SWBAM distributes record extraction, local ordering, coordinate partitioning, and range-local merging across six ranks, while CPEs handle BGZF block processing.
-It also sorts compact coordinate metadata while retaining the original BAM payloads, avoiding the construction of a separate \texttt{bam1\_t} object for every stored record.
-Thus, its advantage comes from distributing more of the end-to-end reordering process and reducing record representation overhead, rather than from a faster local sorting algorithm.
+For coordinate sorting and QNAME collation, SWBAM uses in-memory processing on D1 and D3. On D2, it switches to external-memory processing with an 8-GiB workspace per rank (48 GiB in total across six ranks). SAMtools likewise performs in-memory sorting on D1 and D3, but uses external-memory sorting on D2 with a total memory budget of 48 GiB. Its collation operation uses temporary files.
 
-QNAME collation achieves speedups of 2.42--2.67$\times$.
-SAMtools writes records into compressed temporary bins and subsequently reads and sorts these bins on the main thread.
-SWBAM distributes hash bins across ranks, while QNAME comparisons and payload packing remain MPE-side operations.
-For collation on D1 and D3, SWBAM uses its in-memory implementation, avoiding the temporary-file writes and subsequent reads required by SAMtools.
-On D2, external-run processing achieves speedups of 2.67$\times$ for collation and 3.32$\times$ for coordinate sorting, despite the additional intermediate writes and merging.
+Coordinate sorting achieves consistent speedups of 2.85--3.32$\times$ across the three datasets.
+While SAMtools parallelizes local sorting and BGZF I/O, SWBAM extends parallelism to record redistribution and merging across MPI ranks, avoiding centralized final merging.
+Exact partitioning balances the number of records assigned to each destination rank.
+Furthermore, CPEs extract sorting keys directly from decompressed BAM data, allowing local sorting to operate on compact metadata without constructing individual \texttt{bam1\_t} objects.
+Notably, SWBAM achieves its largest sorting speedup of 3.32$\times$ on D2 in external-memory mode, reducing the runtime from 520.79 to 157.09~s.
 
-Fixmate achieves relatively stable speedups of 1.67--1.93$\times$.
-SAMtools performs QNAME grouping and mate-field updates on the main thread, with worker threads primarily handling BGZF I/O.
-SWBAM offloads mate-update planning and record rewriting to CPEs, but QNAME group scanning and output-offset construction remain on each MPE.
-These remaining MPE-side operations, together with output serialization and compression, limit the benefit of offloading mate updates.
+For QNAME collation, SWBAM achieves speedups of 2.42--2.58$\times$ in in-memory mode and 2.67$\times$ in external-memory mode.
+While SAMtools writes records to compressed temporary bins before reading and sorting each bin, both modes of SWBAM benefit from the distribution of logical QNAME bins across MPI ranks and parallel record redistribution and merging.
+Together with the coordinate sorting results, these findings demonstrate the effectiveness of SWBAM's distributed reordering algorithms under different memory constraints.
 
-Duplicate marking achieves speedups of 2.61$\times$, 2.19$\times$, and 1.33$\times$ on D1, D2, and D3, respectively.
-Although CPEs accelerate BGZF decoding, candidate extraction, and compression, candidate-state maintenance and cross-rank coordination remain primarily MPE-side tasks.
-The resulting candidate-state maintenance overhead depends on the number of unresolved candidates and how long their states must be maintained.
-On D1 and D2, the boundary prepass covers the required regions, avoiding candidate payload exchanges during the main scan. 
-However, D2 incurs substantially higher buffering demand, with the peak rank-local pending-buffer footprint reaching 269.4 MB, compared with 16.8 MB on D1. 
-The maximum-to-minimum ratio of cumulative candidate-processing time across ranks also increases from 1.03 on D1 to 1.70 on D2, indicating greater load imbalance that can delay collective progress. 
-On D3, partial boundary coverage requires continued boundary tracking during the main scan, resulting in the exchange of 541,474 remote candidate metadata entries, excluding paired-end markers.
-Together with the buffering required for unresolved blocks and ordered output generation, these factors explain the dataset-dependent performance.
-Overall, duplicate-marking efficiency depends not only on input size but also on candidate-state management, boundary coordination, and rank-local workload balance.
+Fixmate achieves relatively consistent speedups of 1.67--1.93$\times$.
+While SAMtools performs QNAME grouping and mate-field updates on its main thread, SWBAM distributes QNAME groups across MPI ranks and parallelizes mate-field updates on CPEs.
+Its two-pass approach separates group-level update planning from record-level rewriting, enabling records to be updated independently in the second pass.
+QNAME grouping and output-offset calculation remain on the MPEs, however, limiting the portion of the workload that can be parallelized across CPEs.
+
+For duplicate marking, SWBAM achieves speedups of 2.61$\times$, 2.19$\times$, and 1.33$\times$ on D1, D2, and D3, respectively.
+In addition to parallel BAM reading and writing, SWBAM parallelizes duplicate-key and score extraction on CPEs and distributes candidate comparisons across MPI ranks.
+The performance of duplicate marking also depends on the extent of cross-rank dependencies.
+On D1 and D2, the boundary prepass resolves all cross-rank candidate dependencies, eliminating candidate-metadata exchanges during the main scan.
+On D3, the boundary prepass provides only partial coverage, requiring additional cross-rank tracking and the exchange of 541,474 candidate-metadata entries during the main scan, excluding paired-end markers.
+This additional communication and coordination may partly explain the lower speedup observed on D3.
+These results illustrate the benefit of the boundary prepass in reducing communication during distributed duplicate marking.
 
 \subsubsection{Deduplication Workflow Performance}
+In practice, duplicate marking is often performed as part of a complete deduplication workflow.
+To evaluate the overall performance gains, we compare the total runtime of the four stages in Table~\ref{tab:dedup-workflow}.
+For both tools, we report the median total runtime from three complete workflow runs, rather than the sum of the standalone stage medians.
+SWBAM achieves end-to-end speedups of 2.70$\times$, 2.39$\times$, and 2.27$\times$ over SAMtools on D1, D2, and D3, respectively, demonstrating consistent performance improvements for the complete workflow.
+
 \begin{table}[!t]
 \centering
-\begin{threeparttable}
-\caption{Runtime comparison of the four-stage deduplication workflow}
+\caption{End-to-end runtime comparison of the four-stage deduplication workflow.}
 \label{tab:dedup-workflow}
 \footnotesize
 \setlength{\tabcolsep}{3pt}
 \begin{tabular*}{\columnwidth}{@{\extracolsep{\fill}}llrrr@{}}
 \toprule
-Dataset & Collation/Sorting Mode & SAMtools & SWBAM & Speedup \\
+& & \multicolumn{2}{c}{Runtime (s)} & \\
+\cmidrule(lr){3-4}
+Dataset & SWBAM Mode & SAMtools & SWBAM & Speedup ($\times$) \\
 \midrule
-D1 & Memory & 597.46 & \textbf{221.49} & 2.70 \\
-D2 & External & 1316.23 & \textbf{551.76} & 2.39 \\
-D3 & Memory & 585.49 & \textbf{257.62} & 2.27 \\
+D1 & In-memory       & 597.46  & \textbf{221.49} & 2.70 \\
+D2 & External-memory & 1316.23 & \textbf{551.76} & 2.39 \\
+D3 & In-memory       & 585.49  & \textbf{257.62} & 2.27 \\
 \bottomrule
 \end{tabular*}
-\begin{tablenotes}[flushleft]
-\scriptsize
-\item Runtimes are in seconds.
-SAMtools runtimes are measured from independent executions of the complete four-stage workflow, using the best-performing thread configuration selected separately for each stage.
-SWBAM runtimes are measured from independent executions of the complete four-stage workflow, including MPI initialization and finalization for each stage.
-SAMtools collation uses temporary files in all cases.
-\end{tablenotes}
-\end{threeparttable}
 \end{table}
 
-SWBAM completes the four-stage deduplication workflow in 221.49 s on D1, 551.76 s on D2 with external-run processing, and 257.62 s on D3, achieving speedups of 2.70$\times$, 2.39$\times$, and 2.27$\times$, respectively (Table~\ref{tab:dedup-workflow}).
-These runtimes include MPI initialization and finalization for each of the four stages.
-The dominant performance constraints vary across datasets.
-On D1, the four stages exhibit relatively balanced runtimes, whereas duplicate marking becomes the primary bottleneck on D3 due to its additional candidate-state maintenance and boundary coordination.
-In contrast, D2 is dominated by external-run collation and sorting, which introduce additional data reorganization and merging costs.
-Despite these different bottlenecks, SWBAM maintains consistent performance advantages across all three datasets.
-
 \section{Conclusions}
-This work presents SWBAM, a library and application suite for fast and scalable BAM/SAM file manipulation on the Sunway heterogeneous many-core architecture.
-SWBAM provides four reusable BAM/SAM read/write operations that share a batch-based MPE--CPE execution mechanism and optimized CPE kernels for efficient file I/O and record processing.
-It also provides rank-local and cross-rank operations that are integrated into a complete four-stage deduplication workflow.
-Experimental results demonstrate 90\%--96\% processing-phase parallel efficiency when scaling the library from one to twelve CGs.
-Although MPI initialization and finalization introduce approximately 7 s of overhead per invocation, SWBAM achieves speedups of 1.03--4.61$\times$ for rank-local operations, 1.33--3.32$\times$ for cross-rank operations, and 2.27--2.70$\times$ for the complete deduplication workflow over SAMtools, including MPI overhead.
-These results demonstrate the effectiveness of heterogeneous many-core execution for accelerating diverse BAM/SAM operations.
-Future work will focus on improving duplicate-marking performance under irregular coordinate distributions and reducing MPI overhead for short-running workloads.
+This work presents SWBAM, a reusable BAM/SAM I/O library and application suite for the Sunway heterogeneous many-core architecture. Its four read/write operations follow a common batch-based MPE--CPE execution model, while the application suite supports rank-local operations and four cross-rank operations integrated into a complete deduplication workflow.
+Across three human and mouse datasets, SWBAM achieves 90\%--96\% processing-phase parallel efficiency when scaling from 1 to 12 CGs. Compared with SAMtools on a 128-core AMD EPYC server, SWBAM achieves end-to-end speedups of 1.03--4.61$\times$ for rank-local operations, 1.33--3.32$\times$ for cross-rank operations, and 2.27--2.70$\times$ for the complete deduplication workflow. Future work will focus on reducing cross-rank communication in duplicate marking and MPI overhead for short-running operations.
 
 \section*{Acknowledgments}
 The authors used AI to assist with code development and manuscript writing.
