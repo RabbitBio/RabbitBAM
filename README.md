@@ -23,6 +23,7 @@ BGZF 编解码、解析、批次生命周期管理与分布式输出。
 | `dedup-workflow` | 使用阶段文件串联 collate、fixmate、sort、markdup |
 | `dedup-pipeline` | 使用内存 BAM 中间态连接四阶段；不等同于全程有界内存处理 |
 | `io-check` | 新 BAM read/write 流水线、count/filter、BGZF 校验及输入后端一致性检查 |
+| `reblock` | 生成记录不跨 BGZF 块的 BAM 副本，供现有快速路径读取 |
 
 具体选项以各子命令 `--help` 为准。SWBAM 并不实现 SAMtools 的全部命令和选项。
 
@@ -128,6 +129,18 @@ MPI、athread 和神威工具链仍由目标环境提供。
 ./RabbitBAM-MPI io-check -i small.block-aligned.bam
 ```
 
+如果 BAM 含有跨 BGZF 块的记录，先用以下命令生成记录对齐的副本，再将副本交给
+`RabbitBAM-MPI` 或 SDK。子命令只在 rank 0 处理文件，建议申请一个 rank。
+它保持记录顺序，不覆盖已有输出。
+
+```bash
+./RabbitBAM-MPI reblock -i input.bam -o input.block-aligned.bam
+```
+
+子命令不支持 `--storage ram`。它使用 HTSlib 跨块读出完整记录，并以压缩级别 1
+重新写入。输入必须包含有效的 BGZF EOF 标记；若单条记录序列化后超过 65,280 字节，则不能放入 SWBAM 使用的
+单个 BGZF 数据块，工具会报错。重分块后文件偏移发生变化，如需要 BAM 索引，请重新生成。
+
 SWLS 示例（在构建目录，路径按实际部署位置调整）：
 
 ```bash
@@ -200,7 +213,7 @@ bsub.py swls -q q_share -I -b -J swbam_check \
   不聚集整份输出到 root，也不以页引用代替最终读写。
   sort/collate 外排及边界/延后缓存的临时数据在 RAM 模式中实际存进同一个 RAM 池。
 - **要求单条 BAM record 不跨 BGZF block**。一般来源的 BAM 不保证满足此条件；
-  `io-check` 可检查小输入是否满足当前解析契约，不负责自动重分块。
+  可先用 `reblock` 对齐记录，再用 `io-check` 检查小输入。
 - BAM record 长度、批容量和 CPE scratch 有边界限制；不能将流式输入等同于支持
   任意大小单条记录。全局 BGZF 索引、内存输入/输出及算法状态仍需计入容量规划。
 - 默认 BAM 压缩 level 1。正式性能结果应记录数据、资源、压缩配置、版本和计时范围。

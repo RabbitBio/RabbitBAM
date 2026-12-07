@@ -437,6 +437,10 @@ int Session::Prepare(int *argc, char ***argv, bool example) {
         }
         return 0;
     }
+    if (*argc > 1 && !strcmp((*argv)[1], "reblock")) {
+        fprintf(stderr, "ERROR: reblock requires file paths and does not support --storage ram\n");
+        return -1;
+    }
     uint64_t parsed = 0;
     const char *rank = getenv("RMS_RANK");
     char *end = nullptr;

@@ -2,60 +2,62 @@
 
 原文：[bare_jrnl_new_sample4.tex](bare_jrnl_new_sample4.tex)。
 
-本文档于 2026 年 12 月 1 日根据当前英文原文同步更新，覆盖标题、作者与单位、摘要、关键词、Introduction、Methods、Results、Conclusions 及致谢。保留原文的句序、段落、章节层级、数值和限定条件，不作概括、扩写或润色性改写。正文每句单独占一行，段落划分与原文对应。图注、表格、表注及算法伪代码一并翻译；作者姓名和邮箱保留原文。LaTeX 排版命令及注释不纳入正文。参考文献使用与原文一致的引用键，见文末脚注。
+本文档于 2026 年 12 月 7 日根据当前英文原文同步更新，覆盖标题、作者与单位、摘要、关键词、Introduction、Methods、Results、Conclusions 及致谢。保留原文的句序、段落、章节层级、数值和限定条件，不作概括、扩写或润色性改写。正文每句单独占一行，段落划分与原文对应。图注、表格、表注及算法伪代码一并翻译；作者姓名和邮箱保留原文。LaTeX 排版命令及注释不纳入正文。参考文献使用与原文一致的引用键，见文末脚注。
 
-本次全文翻译所据原文快照 SHA-256：`b723e62ee00e1ffbb27623f74b793086a5e1645bd26f2e1693bcb451bc5546e2`。
+本次全文翻译所据原文快照 SHA-256：`13521f7ad8bca2942eb9aa87b09b0b5d260f2ab480fb9915d03d56764aa00fec`。
 
 说明：图号和表号按当前原文中的出现顺序对应。五幅图片均以原文指定的 PDF 路径保留链接；图注及正文中的图表引用同步更新。交叉引用遵循原文，不自行修正原文的引用关系。正文中的实验数据和技术表述仅作翻译，不在本次更新中另行核验或修订。
 
 **论文标题：SWBAM：神威体系结构上快速且可扩展的 BAM/SAM 文件处理**
 
-**作者：** Zhisong Wang（1）、Zekun Yin（1，*）、Lifeng Yan（1）、Tong Zhang（1）、Yijie Gao（1）、Guiliang Ma（1）、Xiaohui Duan（1）、Bertil Schmidt（2）、Weiguo Liu（1，*）。
+**作者：** Zhisong Wang（1）、Zekun Yin（1，*）、Lifeng Yan（2，*）、Tong Zhang（1）、Xiaohui Duan（1）、Bertil Schmidt（3）、Weiguo Liu（1，*）。
 
 **作者单位与联系方式：**
 
-1. 中国济南，山东大学软件学院。邮箱：`{zhisong.wang, lifeng.yan, tong.z, yijie.gao, guiliang.ma}@mail.sdu.edu.cn`；`{zekun.yin, sunrise.duan, weiguo.liu}@sdu.edu.cn`。
-2. 德国美因茨，约翰内斯·古腾堡大学计算机科学研究所。邮箱：`bertil.schmidt@uni-mainz.de`。
+1. 中国济南，山东大学软件学院。邮箱：`{zhisong.wang, tong.z}@mail.sdu.edu.cn`；`{zekun.yin, sunrise.duan, weiguo.liu}@sdu.edu.cn`。
+2. 中国深圳，河套数学与交叉科学研究院（HIMIS）。邮箱：`yanlifeng@himis-sz.cn`。
+3. 德国美因茨，约翰内斯·古腾堡大学计算机科学研究所。邮箱：`bertil.schmidt@uni-mainz.de`。
 
 *：通讯作者。
 
 ## 摘要（Abstract）
 
 BAM/SAM 文件处理是高通量测序数据分析的重要组成部分。
-测序数据集的持续增长增加了这些操作的计算和输入输出需求，使高效且可扩展的处理面临越来越大的挑战。
+测序数据集的持续增长增加了 BAM/SAM 处理的计算和输入输出需求，使高效且可扩展的处理面临越来越大的挑战。
 尽管神威异构众核体系结构为加速 BAM/SAM 处理提供了丰富的计算资源，利用这一体系结构的专用库和应用仍然缺乏。
 我们提出 SWBAM，这是一个用于在神威异构众核体系结构上快速且可扩展地处理 BAM/SAM 的库和应用套件。
 该库提供用于分布式输入划分和输出组装的可复用组件，以及四种可复用操作：BAM 读取、SAM 读取、BAM 写入和 SAM 写入。
-这四种操作遵循统一的基于批次的 MPE-CPE 执行模型，使 MPE 侧输入输出与 CPE 计算重叠，并在适用时采用融合的 CPE 内核，以减少调度开销和中间数据移动。
-基于该库，这些应用提供统计、过滤和格式转换，以及用于坐标排序、QNAME 归组、配对字段更新（fixmate）和重复标记的跨 rank 算法。
-这四种跨 rank 操作被集成为完整的去重流程。
+这四种操作遵循统一的基于批次的 MPE-CPE 执行模型，使 MPE 侧输入输出与 CPE 计算重叠，并采用 CPE 内核融合，以减少调度开销和中间数据移动。
+基于该库，SWBAM 应用包括用于统计、过滤和格式转换的 rank 本地操作，以及用于坐标排序、QNAME 归组、配对字段更新（fixmate）和重复标记的跨 rank 算法。
+这些跨 rank 算法被集成为完整的去重流程。
 SWBAM 的 BAM 输入输出库在来自人类和小鼠的三个测序数据集上，从 1 个核组（CG）扩展到 12 个核组时，在处理阶段实现了 90%–96% 的并行效率。
 与运行在一台 128 核 x86 服务器上的 SAMtools 相比，在单个神威节点上使用六个核组的 SWBAM 在统计、过滤和格式转换上实现了 1.03–4.61 倍加速，在四种跨 rank 操作上实现了 1.33–3.32 倍加速，在完整去重流程上实现了 2.27–2.70 倍加速。
 SWBAM 可在 `https://github.com/RabbitBio/SWBAM` 免费获取。
 
-**关键词：** BAM/SAM 处理，异构众核体系结构，神威，分布式处理，高性能计算，基因组数据处理。
+**关键词：** BAM/SAM 处理，异构众核体系结构，神威，分布式处理，高性能计算，高通量测序数据。
 
 ## 1 引言（Introduction）
 
 高通量测序数据的快速增长增加了基因组数据分析的计算和输入输出需求。[^amarasinghe2020opportunities][^goodwin2016coming][^schmidt2017ngs]
 序列比对后，产生的比对记录通常以 SAM（Sequence Alignment/Map）格式或其二进制对应格式 BAM（Binary Alignment/Map）存储。[^li2009samtools]
-这些文件在用于变异检测等下游分析之前，会经过一系列处理操作，包括统计分析、过滤、格式转换、排序、配对字段更新（fixmate）和重复标记。
+这些文件在用于变异检测等下游分析之前，会经过一系列处理操作，包括统计分析、过滤、格式转换、排序、配对字段更新（fixmate）和重复标记。[^mckenna2010gatk]
 因此，在典型的分析流程中，大型 BAM 文件可能被多次读取、重组和重写。
 因此，高效的 BAM/SAM 处理对于维持大规模基因组分析的吞吐量十分重要。
 
 SAMtools 和 HTSlib 构成了广泛用于 BAM/SAM 处理的软件基础设施。
 SAMtools 提供格式转换、排序、索引和重复标记等操作的工具，而 HTSlib 为比对文件的输入输出提供底层库支持。[^danecek2021samtools][^bonfield2021htslib]
 一些工具专门针对特定 BAM 操作进行加速。
-Sambamba 对常见的比对文件操作采用多线程处理，[^tarasov2015sambamba] 而 quickBAM 为已排序且已建立索引的 BAM 文件提供并行访问。[^pitman2023quickbam]
-RabbitBAM 专注于多核 CPU 平台上的通用 BAM 输入输出，并通过预解析、并行解析、内存池和无锁队列改进并行处理。[^yan2025rabbitbam]
-这些工作表明了并行处理在加速 BAM 操作方面的潜力。
-然而，这些工具并未直接解决如何利用异构众核体系结构，或如何协调需要全局排序和跨 rank 状态管理的 BAM 操作。
+BamTools 提供用于 BAM 管理的 C++ API 和命令行工具集，而 Sambamba 和 biobambam 支持并行比对文件操作，包括排序、归组和重复标记。[^barnett2011bamtools][^tarasov2015sambamba][^tischler2014biobambam]
+quickBAM 为已排序且已建立索引的 BAM 文件提供并行访问，[^pitman2023quickbam] 而 RabbitBAM 专注于多核 CPU 平台上的通用 BAM 输入输出，并通过预解析、并行解析、内存池和无锁队列改进并行处理。[^yan2025rabbitbam]
+面向测序数据处理的分布式框架也已得到开发：Hadoop-BAM 支持在 Hadoop 中处理 BAM，而 ADAM 提供基于 Spark 和 Parquet 的可扩展基因组数据处理流水线。[^niemenmaa2012hadoopbam][^nothaft2015adam]
+这些工作表明了并行和分布式处理在加速基因组数据工作流方面的潜力。
+然而，这些工作并未解决同时利用神威异构 MPE-CPE 体系结构并支持具有不同跨 rank 依赖的 BAM 操作这一综合挑战。
 
 神威 SW26010-Pro 处理器采用异构众核体系结构，由多个核组（Core Group，CG）组成，每个核组包含一个管理处理单元（Management Processing Element，MPE）和 64 个计算处理单元（Compute Processing Element，CPE）。
 CPE 组织为一个 8 × 8 阵列，每个 CPE 配备 256 KB 的局部数据存储器（Local Data Memory，LDM）。
-硬件支持的直接内存访问（Direct Memory Access，DMA）促进 MPE 与 CPE 之间的数据传输，而远程内存访问（Remote Memory Access，RMA）支持 CPE 之间的数据交换。[^zhu2021sunway]
+硬件支持的直接内存访问（Direct Memory Access，DMA）促进 MPE 与 CPE 之间的数据传输，而远程内存访问（Remote Memory Access，RMA）支持 CPE 之间的数据交换。[^zhu2021sunway][^cao2022sunwaygraph]
 这一体系结构提供了互补的并行形式：CPE 阵列可以加速分块 GNU Zip 格式（Blocked GNU Zip Format，BGZF）解压、记录解析、序列化和压缩等计算密集型操作，而 DMA 支持 MPE 主存与 CPE 局部存储器之间按批次传输数据。
-此外，多个核组可以通过 MPI 协作，为大型 BAM 数据集的分布式处理提供基础。
+此外，多个核组可以通过 MPI 协作，为大型 BAM 数据集的分布式处理提供基础。[^lin2023sunwayhpl]
 SWQC 和 SWBWA 等已有应用已表明，在这一体系结构的生物信息学应用中，CPE 级并行性与 MPE-CPE 协作是有效的。[^yan2025swqc][^yan2026swbwa]
 尽管如此，通用 BAM/SAM 处理仍面临挑战，因为它不仅涉及数据并行的输入输出操作，还涉及操作特定的依赖以及 MPI rank 之间的协调。
 
@@ -67,11 +69,11 @@ SWQC 和 SWBWA 等已有应用已表明，在这一体系结构的生物信息�
 该库提供四种围绕统一的基于批次的 MPE-CPE 执行模型组织的可复用 BAM/SAM 读写操作，而应用实现操作特定的处理算法。
 主要贡献如下：
 
-- 我们设计了一个可复用的 BAM/SAM 处理库，提供分布式输入划分、输出组装和四种用于 BAM/SAM 读写的可复用操作，为多种 BAM/SAM 任务提供公共基础设施。
+- 我们为神威异构众核体系结构设计了一个可复用的 BAM/SAM 处理库，提供分布式输入划分、输出组装和四种可复用的 BAM/SAM 读写操作。
 - 我们为四种 BAM/SAM 读写操作开发了统一的基于批次的 MPE-CPE 执行模型，使 MPE 侧输入输出与 CPE 计算重叠。
   该模型采用操作特定的 CPE 内核，将记录级处理融合到 BAM 解压和解析中，并将 BAM 序列化与压缩融合，从而减少调度开销和中间数据移动。
-- 我们开发了基于该库的统计、过滤和格式转换应用，并实现了用于坐标排序、QNAME 归组、配对信息更新和重复标记的操作特定跨 rank 算法。
-  这些算法满足四种操作各自不同的数据重分布和协调需求，这四种操作被集成为完整的四阶段去重流程。
+- 我们基于该库开发了用于统计、过滤和格式转换等 rank 本地操作的应用，并实现了用于坐标排序、QNAME 归组、fixmate 和重复标记的跨 rank 算法。
+  这四种算法满足各自任务不同的数据重分布和协调需求，并被集成为完整的四阶段去重流程。
 
 ## 2 方法（Methods）
 
@@ -109,7 +111,7 @@ SWBAM 提供四种用于 BAM/SAM 读写的可复用操作。
 #### 2.2.1 BAM/SAM 读取
 
 对于 BAM 读取，SWBAM 首先在 MPI rank 之间划分输入文件。
-根 rank 扫描 BGZF 数据区域，构建块偏移和压缩大小的索引。
+根 rank 扫描 BGZF 数据区域，构建块偏移和压缩大小的索引。[^li2011tabix]
 为减少小规模文件读取，它在一个 8 MiB 输入缓冲区中扫描连续的 BGZF 头。
 随后，索引被广播给所有 rank，每个 rank 被分配包含近似相等数量 BGZF 块的连续区间。
 每个 rank 使用 POSIX 输入输出或 MPI-IO 读取分配给自己的块。
@@ -194,7 +196,7 @@ SAM 处理在适用的情况下采用类似的重叠。
 
 ### 2.3 基于 SWBAM 库构建的应用
 
-SWBAM 在前文介绍的基于批次的 MPE-CPE 执行模型下，使用四种可复用的读写操作，提供用于常见 BAM/SAM 操作的应用。
+SWBAM 应用使用四种可复用的 BAM/SAM 读写操作，这些操作遵循基于批次的 MPE-CPE 执行模型。
 这些应用的主要区别在于其数据依赖，以及 MPI rank 之间所需的协调程度。
 我们首先介绍在各 rank 内独立处理记录的操作，然后介绍需要记录重分布或跨 rank 协调的操作。
 
@@ -445,9 +447,7 @@ MPI 初始化和结束在每次调用中引入约 7 秒的近似固定开销，�
 为进一步考察 SWBAM 库的扩展性，我们还报告排除 MPI 初始化和结束的处理时间。
 对于 SAMtools 和 RabbitBAM，我们测量整个执行过程的墙钟时间。
 除非另有说明，所有报告的运行时间和加速比均基于端到端测量。
-神威使用由操作系统管理缓存的共享文件系统，而 AMD 在本地 ext4 NVMe SSD 上采用缓冲 I/O；两个平台在重复运行之间均不清空页缓存。
-独立的顺序 I/O 微基准测得，神威的读取／写入带宽中位数为 3.27／2.82 GB/s，AMD 为 5.36／1.19 GB/s，反映了完整平台配置之间的差异。
-
+两个平台均在每次重复运行前清空页缓存。
 对于每个数据集和基准测试，我们评估 SAMtools 的不同工作线程数，并调整 RabbitBAM 的解压和压缩线程数、CPU 亲和性及内存放置。
 每个基线均使用在重复运行中获得最低运行时间中位数的配置。
 所有实验均重复三次，并报告运行时间的中位数。
@@ -455,11 +455,9 @@ MPI 初始化和结束在每次调用中引入约 7 秒的近似固定开销，�
 对于 QNAME 归组，SWBAM 使用 66 个逻辑哈希桶，而 SAMtools 使用 66 个临时桶（`-n 66`）。
 对于重复标记，SWBAM 和 SAMtools 均使用 300 bp 的最大预期读长。
 
-我们在全部三个数据集上，以 SAMtools 的结果为对照验证 SWBAM。
-SWBAM 产生相同的记录数和操作特定统计量。
-对于生成输出文件的操作，在考虑操作特定的记录顺序差异后，记录内容和辅助标签也与 SAMtools 生成的结果一致。
-文件头比较排除包含程序特定信息的 `@PG` 条目。
-对于重复标记，SWBAM 产生与 SAMtools 相同的重复标志。
+为验证正确性，先将 SWBAM 和 SAMtools 的 BAM 输出转换为 SAM，再进行比较。
+除各程序特有的 `@PG` 条目外，SAM 输出一致。
+对于允许记录顺序不同的操作，比较记录多重集，并分别验证相应的排序或分组约束。
 
 ### 3.2 SWBAM 库性能
 
@@ -488,19 +486,6 @@ SWBAM 产生相同的记录数和操作特定统计量。
 左列报告包括 MPI 初始化和结束的端到端吞吐量，右列报告排除这些阶段的吞吐量。
 吞吐量按 $N/(10^6 T)$ 计算，单位为百万条记录每秒，其中 $N$ 是输入 BAM 记录数，$T$ 是在相应区间内测量的运行时间。
 
-为进行单节点性能比较，我们将一个神威节点上使用六个核组的 SWBAM，与运行在具有 128 个核的 x86 服务器上的 SAMtools 和 RabbitBAM 比较（表 3）。
-在端到端性能方面，SWBAM 在全部三个数据集上均优于 SAMtools，只读基准测试的加速比为 1.12–1.93 倍，读写基准测试为 1.77–2.19 倍。
-与 RabbitBAM 相比，相应的加速比分别为 0.64–1.24 倍和 1.16–1.82 倍。
-尽管 RabbitBAM 在 D1 和 D3 的只读基准测试中更快，SWBAM 在全部三个数据集的读写基准测试中均优于两个基线。
-
-只读基准测试的端到端加速比相对有限，主要归因于 MPI 初始化和结束的固定开销，这占据了 SWBAM 运行时间的较大比例。
-从 SWBAM 运行时间中排除这一开销后，在只读基准测试中，SWBAM 比 SAMtools 快 3.82–4.35 倍，比 RabbitBAM 快 2.44–3.34 倍。
-对于读写基准测试，相应的加速比分别为 2.77–3.41 倍和 1.72–3.26 倍。
-这些结果凸显了单个神威节点上 SWBAM 并行 BAM 输入输出操作的效率。
-与在主线程上保留记录遍历的 SAMtools 不同，SWBAM 将记录遍历和处理分布到各 MPI rank 和 CPE。
-与 RabbitBAM 相比，SWBAM 在读取时避免中间记录块组装，在写入时将序列化和压缩融合到单个 CPE 内核中。
-这些优化减少了中间数据移动，并使 BAM 输入输出路径中更大比例的工作能够并行执行。
-
 **表 3：SWBAM 使用六个核组时的端到端 BAM 输入输出性能**
 
 | 数据集 | 模式 | SAMtools 时间/s | RabbitBAM 时间/s | SWBAM 时间/s | 相对 SAMtools 加速比（×） | 相对 RabbitBAM 加速比（×） |
@@ -512,7 +497,23 @@ SWBAM 产生相同的记录数和操作特定统计量。
 | D3 | 只读 | 10.84 | **6.21** | 9.68 | 1.12 | 0.64 |
 | D3 | 读写 | 28.56 | 29.40 | **16.15** | 1.77 | 1.82 |
 
+为进行单节点性能比较，我们将一个神威节点上使用六个核组的 SWBAM，与运行在具有 128 个核的 x86 服务器上的 SAMtools 和 RabbitBAM 比较（表 3）。
+在端到端性能方面，SWBAM 在全部三个数据集上均优于 SAMtools，只读基准测试的加速比为 1.12–1.93 倍，读写基准测试为 1.77–2.19 倍。
+与 RabbitBAM 相比，相应的加速比分别为 0.64–1.24 倍和 1.16–1.82 倍。
+尽管 RabbitBAM 在 D1 和 D3 的只读基准测试中更快，SWBAM 在全部三个数据集的读写基准测试中均优于两个基线。
+
+只读基准测试的端到端加速比相对有限，主要归因于 MPI 初始化和结束的固定开销，这占据了 SWBAM 运行时间的较大比例。
+从 SWBAM 运行时间中排除这一开销后，在只读基准测试中，SWBAM 比 SAMtools 快 3.82–4.35 倍，比 RabbitBAM 快 2.44–3.34 倍。
+对于读写基准测试，相应的加速比分别为 2.77–3.41 倍和 1.72–3.26 倍。
+这些结果凸显了单个神威节点上 SWBAM 并行 BAM 输入输出操作的效率。
+与在主线程上保留记录遍历的 SAMtools 不同，SWBAM 将记录遍历和处理分布到各 MPI rank 和 CPE。
+与 RabbitBAM 相比，SWBAM 将记录级处理集成到 BAM 解析中，并在写入时将序列化和压缩融合到单个 CPE 内核中。
+这些优化减少了中间数据移动和内核启动开销，使 BAM 输入输出路径中更大比例的工作能够并行执行。
+
 ### 3.3 SWBAM 应用性能
+
+应用基准测试比较了在单个神威节点上使用六个 MPI rank 和全部六个核组（384 个 CPE）的 SWBAM，以及在一台 128 核 AMD EPYC 服务器上运行的 SAMtools 1.20。
+这是一次节点对节点的性能比较。
 
 #### 3.3.1 rank 本地 BAM/SAM 操作
 
@@ -586,6 +587,14 @@ SAMtools 并行执行本地排序和 BGZF 输入输出，而 SWBAM 将并行性�
 此外，CPE 直接从解压后的 BAM 数据中提取排序键，使本地排序能够对紧凑元数据操作，而无需构造独立的 `bam1_t` 对象。
 值得注意的是，SWBAM 在 D2 的外存模式下实现了最大的排序加速比 3.32 倍，将运行时间从 520.79 秒降至 157.09 秒。
 
+**表 6：四阶段去重流程的端到端运行时间比较**
+
+| 数据集 | SWBAM 模式 | SAMtools 时间/s | SWBAM 时间/s | 加速比（×） |
+| ------ | ---------- | --------------: | -----------: | ----------: |
+| D1 | 内存 | 597.46 | **221.49** | 2.70 |
+| D2 | 外存 | 1316.23 | **551.76** | 2.39 |
+| D3 | 内存 | 585.49 | **257.62** | 2.27 |
+
 对于 QNAME 归组，SWBAM 在内存模式下实现 2.42–2.58 倍加速，在外存模式下实现 2.67 倍加速。
 SAMtools 将记录写入压缩临时桶后，再读取并排序每个桶；相比之下，SWBAM 的两种模式均受益于将逻辑 QNAME 桶分布到各 MPI rank，以及并行记录重分布和归并。
 结合坐标排序结果，这些发现表明 SWBAM 的分布式重排算法在不同内存约束下均有效。
@@ -610,33 +619,29 @@ SAMtools 在其主线程上执行 QNAME 分组和配对字段更新，而 SWBAM 
 对于两种工具，我们均报告三次完整流程运行的总运行时间中位数，而不是各阶段独立运行中位数之和。
 SWBAM 在 D1、D2 和 D3 上相对于 SAMtools 分别实现 2.70 倍、2.39 倍和 2.27 倍端到端加速，表明完整流程具有稳定的性能改进。
 
-**表 6：四阶段去重流程的端到端运行时间比较**
-
-| 数据集 | SWBAM 模式 | SAMtools 时间/s | SWBAM 时间/s | 加速比（×） |
-| ------ | ---------- | --------------: | -----------: | ----------: |
-| D1 | 内存 | 597.46 | **221.49** | 2.70 |
-| D2 | 外存 | 1316.23 | **551.76** | 2.39 |
-| D3 | 内存 | 585.49 | **257.62** | 2.27 |
+假设按整节点分配资源（128 个 x86 核和六个神威核组），我们进一步按 x86 每核时 0.08 元人民币、神威每核组时估计 0.30 元人民币，估算每次工作流运行的计算资源费用。
+在这些假设下，与 SAMtools 相比，SWBAM 在 D1、D2 和 D3 上的估算计算资源费用分别降低 93.5%、92.6% 和 92.3%。
+总体而言，在神威上使用 SWBAM 是一种具有成本效益的完整去重流程加速方式，可在显著降低计算资源费用的同时缩短运行时间。
 
 ## 4 结论（Conclusions）
 
-本工作提出 SWBAM，这是一个面向神威异构众核体系结构的可复用 BAM/SAM 输入输出库和应用套件。
-其四种读写操作遵循统一的基于批次的 MPE-CPE 执行模型，而应用套件支持 rank 本地操作和四种跨 rank 操作，后者被集成为完整的去重流程。
-
-在来自人类和小鼠的三个数据集上，SWBAM 从 1 个扩展到 12 个核组时，实现了 90%–96% 的处理阶段并行效率。
-与运行在具有 128 个核的 AMD EPYC 服务器上的 SAMtools 相比，SWBAM 在 rank 本地操作上实现了 1.03–4.61 倍端到端加速，在跨 rank 操作上实现了 1.33–3.32 倍端到端加速，在完整去重流程上实现了 2.27–2.70 倍端到端加速。
+本工作提出 SWBAM，这是一个面向神威异构众核体系结构的可复用 BAM/SAM 处理库和应用套件。
+该库围绕统一的基于批次的 MPE-CPE 执行模型组织四种可复用的读写操作，并通过 CPE 内核将记录级处理与 BAM 解压和解析融合，将序列化与压缩融合。
+在应用层，基于 MPI 的算法处理全局排序和跨 rank 依赖，使 rank 本地操作和分布式操作能够集成为完整的去重流程。
+实验表明，SWBAM 在多个核组上具有扩展性，并且相较于一台 128 核 x86 服务器具有竞争力的节点级性能；工作流层面的分析进一步表明，神威上的估算计算资源费用显著更低。
+总体而言，SWBAM 将节点内异构并行与分布式协调相结合，支持在神威上高效执行端到端 BAM/SAM 处理。
 未来工作将重点减少重复标记中的跨 rank 通信，并降低短时运行操作的 MPI 开销。
 
 ## 致谢（Acknowledgments）
 
-作者使用 AI 辅助代码开发和论文撰写。
-所有 AI 辅助内容均由作者审阅和核验。
+使用 GPT-6 系列模型的 OpenAI Codex 和 ChatGPT 用于辅助软件开发、实验分析和论文编写。
+所有 AI 辅助的贡献均由作者审阅和核验，作者对软件、报告的结果及最终论文承担全部责任。
 
 ---
 
 **参考文献引用说明**
 
-以下脚注按原文的 BibTeX 引用键对应 [ref.bib](ref.bib)，保留论文原题以便核对。
+以下脚注按原文的 BibTeX 引用键对应 [ref.bib](ref.bib)，已收录的条目保留论文原题，未收录的条目仅保留引用键。
 
 [^amarasinghe2020opportunities]: Amarasinghe 等，2020。*Opportunities and challenges in long-read sequencing data analysis*。原文引用键：`amarasinghe2020opportunities`。
 [^goodwin2016coming]: Goodwin 等，2016。*Coming of age: ten years of next-generation sequencing technologies*。原文引用键：`goodwin2016coming`。
@@ -651,3 +656,11 @@ SWBAM 在 D1、D2 和 D3 上相对于 SAMtools 分别实现 2.70 倍、2.39 倍�
 [^yan2025swqc]: Yan 等，2025。*SWQC: Efficient sequencing data quality control on the next-generation Sunway platform*。原文引用键：`yan2025swqc`。
 [^yan2026swbwa]: Yan 等，2026。*SWBWA: A Highly Efficient NGS Aligner on the New Sunway Architecture*。原文引用键：`yan2026swbwa`。
 [^li2013bwamem]: Li，2013。*Aligning sequence reads, clone sequences and assembly contigs with BWA-MEM*。原文引用键：`li2013bwamem`。
+[^mckenna2010gatk]: 原文引用键：`mckenna2010gatk`。当前 `ref.bib` 未收录。
+[^barnett2011bamtools]: 原文引用键：`barnett2011bamtools`。当前 `ref.bib` 未收录。
+[^tischler2014biobambam]: 原文引用键：`tischler2014biobambam`。当前 `ref.bib` 未收录。
+[^niemenmaa2012hadoopbam]: 原文引用键：`niemenmaa2012hadoopbam`。当前 `ref.bib` 未收录。
+[^nothaft2015adam]: 原文引用键：`nothaft2015adam`。当前 `ref.bib` 未收录。
+[^cao2022sunwaygraph]: 原文引用键：`cao2022sunwaygraph`。当前 `ref.bib` 未收录。
+[^lin2023sunwayhpl]: 原文引用键：`lin2023sunwayhpl`。当前 `ref.bib` 未收录。
+[^li2011tabix]: 原文引用键：`li2011tabix`。当前 `ref.bib` 未收录。

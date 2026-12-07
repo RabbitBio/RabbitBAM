@@ -1,6 +1,7 @@
 #include "CLI11.hpp"
 #include "CmdInfo.h"
 #include "swbam/platform.h"
+#include "swbam_bam_reblock.h"
 #include "swbam_mpi.h"
 
 #ifdef PLATFORM_SUNWAY
@@ -84,6 +85,12 @@ static int RunCommand(int argc, char **argv, int my_rank) {
         "io-check", "Validate BAM read/write pipelines, count/filter and I/O backends");
     io_check->add_option("-i,--inFile", cmd_info.in_file_name_,
                          "input bam name")->required()->check(CLI::ExistingFile);
+
+    CLI::App *reblock = app.add_subcommand("reblock", "Rewrite a BAM so each record fits in one BGZF block");
+    reblock->add_option("-i,--inFile", cmd_info.in_file_name_,
+                        "Input BAM file")->required()->check(CLI::ExistingFile);
+    reblock->add_option("-o,--outFile", cmd_info.out_file_name_,
+                        "New block-aligned BAM file (must not exist)")->required();
 
     CLI::App *sort = app.add_subcommand("sort", "Run MPI BAM coordinate sort");
     sort->add_option("-i,--inFile", cmd_info.in_file_name_, "input bam name")->required()->check(CLI::ExistingFile);
@@ -316,6 +323,14 @@ static int RunCommand(int argc, char **argv, int my_rank) {
         goto cleanup;
     }
     selected_command = app.get_subcommands()[0];
+    if (selected_command == reblock) {
+        if (my_rank == 0) {
+            exit_code = swbam_reblock_bam(cmd_info.in_file_name_.c_str(),
+                                           cmd_info.out_file_name_.c_str());
+        }
+        MPI_Bcast(&exit_code, 1, MPI_INT, 0, MPI_COMM_WORLD);
+        return exit_code;
+    }
     is_run_all = selected_command->get_name() == "run_all";
     is_flagstat = selected_command->get_name() == "flagstat";
     is_stats = selected_command->get_name() == "stats";
@@ -334,7 +349,7 @@ static int RunCommand(int argc, char **argv, int my_rank) {
         (is_dedup_workflow && workflow_bins_option &&
          workflow_bins_option->count() > 0);
     if (!is_run_all && !is_flagstat && !is_stats && !is_io_check && !is_sort && !is_collate && !is_markdup && !is_fixmate && !is_dedup_pipeline && !is_dedup_workflow) {
-        if (my_rank == 0) fprintf(stderr, "ERROR: RabbitBAM-MPI only supports run_all, flagstat, stats, io-check, sort, collate, markdup, fixmate, dedup-pipeline, and dedup-workflow.\n");
+        if (my_rank == 0) fprintf(stderr, "ERROR: RabbitBAM-MPI only supports run_all, flagstat, stats, io-check, reblock, sort, collate, markdup, fixmate, dedup-pipeline, and dedup-workflow.\n");
         goto cleanup;
     }
     if (is_stats && !stats_basic) {

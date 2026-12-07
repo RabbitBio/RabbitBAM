@@ -17,7 +17,6 @@
 \usepackage{placeins}
 \usepackage{hyperref}
 
-
 \usepackage{xcolor}
 \newcommand{\red}[1]{{\color{red}#1}}
 \newcommand{\blue}[1]{{\color{blue}#1}}
@@ -26,19 +25,20 @@
 
 \newcommand{\tsc}[1]{\textsuperscript{#1}}
 \hyphenation{op-tical net-works semi-conduc-tor IEEE-Xplore}
-% updated with editorial comments 25/11/2026
+% Last updated: 2026-12-07 22:00
 
 \begin{document}
 
 \title{SWBAM: Fast and Scalable BAM/SAM File Manipulation on the Sunway Architecture}
 
-\author{\IEEEauthorblockN{Zhisong Wang\tsc{1}\quad Zekun Yin\tsc{1,*}\quad Lifeng Yan\tsc{1} \quad Tong Zhang\tsc{1}\quad Yijie Gao\tsc{1}\\ 
-\quad Guiliang Ma\tsc{1}\quad Xiaohui Duan\tsc{1}\quad Bertil Schmidt\tsc{2}\quad Weiguo Liu\tsc{1,*}}\\
+\author{\IEEEauthorblockN{Zhisong Wang\tsc{1}\quad Zekun Yin\tsc{1,*}\quad Lifeng Yan\tsc{2,*}\quad Tong Zhang\tsc{1}\quad Xiaohui Duan\tsc{1}\quad Bertil Schmidt\tsc{3}\quad Weiguo Liu\tsc{1,*}}\\
 \IEEEauthorblockA{
     1. School of Software, Shandong University, Jinan, China\\
-    \{zhisong.wang, lifeng.yan, tong.z, yijie.gao, guiliang.ma\}@mail.sdu.edu.cn\\
+    \{zhisong.wang, tong.z\}@mail.sdu.edu.cn\\
     \{zekun.yin, sunrise.duan, weiguo.liu\}@sdu.edu.cn\\
-    2. Institute for Computer Science, Johannes Gutenberg University, Mainz, Germany\\
+    2. Hetao Institute of Mathematics and Interdisciplinary Sciences (HIMIS), Shenzhen, China\\
+    yanlifeng@himis-sz.cn\\
+    3. Institute for Computer Science, Johannes Gutenberg University, Mainz, Germany\\
     bertil.schmidt@uni-mainz.de\\
     *. Corresponding authors
 }}
@@ -47,58 +47,68 @@
 
 \begin{abstract}
 BAM/SAM file manipulation is an essential component of high-throughput sequencing data analysis.
-The continued growth of sequencing datasets increases the computational and I/O demands of these operations, making efficient and scalable processing increasingly challenging.
+% The continued growth of sequencing datasets increases the computational and I/O demands of these operations, making efficient and scalable processing increasingly challenging.
+The continued growth of sequencing datasets increases the computational and I/O demands of BAM/SAM manipulation, making efficient and scalable processing increasingly challenging.
 Although the Sunway heterogeneous many-core architecture offers substantial computational resources for accelerating BAM/SAM processing, dedicated libraries and applications that exploit this architecture remain lacking.
 We present SWBAM, a library and application suite for fast and scalable BAM/SAM manipulation on the Sunway heterogeneous many-core architecture.
 The library provides reusable components for distributed input partitioning and output assembly, together with four reusable operations: BAM reading, SAM reading, BAM writing, and SAM writing.
-These four operations follow a common batch-based MPE--CPE execution model, which overlaps MPE-side I/O with CPE computation and uses fused CPE kernels, where applicable, to reduce scheduling overhead and intermediate data movement.
-Building on this library, the applications provide statistics, filtering, and format conversion, as well as cross-rank algorithms for coordinate sorting, QNAME collation, mate-field updating (fixmate), and duplicate marking.
-These four cross-rank operations are integrated into a complete deduplication workflow.
-% The SWBAM BAM I/O library achieves 90\%--96\% processing-phase parallel efficiency across three human and mouse sequencing datasets when scaling from 1 to 12 core groups (CGs).
+% These four operations follow a common batch-based MPE--CPE execution model, which overlaps MPE-side I/O with CPE computation and uses fused CPE kernels, where applicable, to reduce scheduling overhead and intermediate data movement.
+These four operations follow a common batch-based MPE--CPE execution model, which overlaps MPE-side I/O with CPE computation and incorporates CPE kernel fusion to reduce scheduling overhead and intermediate data movement.
+% Building on this library, the applications provide statistics, filtering, and format conversion, as well as cross-rank algorithms for coordinate sorting, QNAME collation, mate-field updating (fixmate), and duplicate marking.
+% These four cross-rank operations are integrated into a complete deduplication workflow.
+Building on this library, SWBAM applications include rank-local operations for statistics, filtering, and format conversion, as well as cross-rank algorithms for coordinate sorting, QNAME collation, mate-field updating (fixmate), and duplicate marking.
+These cross-rank algorithms are integrated into a complete deduplication workflow.
 SWBAM's BAM I/O library achieves 90\%–96\% parallel efficiency during the processing phase across three human and mouse sequencing datasets when scaling from 1 to 12 core groups (CGs).
 Compared with SAMtools on a 128-core x86 server, SWBAM using six CGs on a single Sunway node achieves speedups of 1.03--4.61$\times$ for statistics, filtering, and format conversion, 1.33--3.32$\times$ for the four cross-rank operations, and 2.27--2.70$\times$ for the complete deduplication workflow.
 SWBAM is freely available at \url{https://github.com/RabbitBio/SWBAM}.
 \end{abstract}
 
 \begin{IEEEkeywords}
-BAM/SAM processing, heterogeneous many-core architecture, Sunway, distributed processing, high-performance computing, genomic data processing
+BAM/SAM processing, heterogeneous many-core architecture, Sunway, distributed processing, high-performance computing, high-throughput sequencing data
 \end{IEEEkeywords}
 
 \section{Introduction}
 The rapid growth of high-throughput sequencing data has increased the computational and I/O demands of genomic data analysis~\cite{amarasinghe2020opportunities,goodwin2016coming,schmidt2017ngs}.
 Following sequence alignment, the resulting alignment records are commonly stored in the SAM (Sequence Alignment/Map) format or its binary counterpart, BAM (Binary Alignment/Map)~\cite{li2009samtools}.
-These files undergo a series of processing operations, including statistical analysis, filtering, format conversion, sorting, mate-field updating (fixmate), and duplicate marking before being used in downstream analyses such as variant calling.
+These files undergo a series of processing operations, including statistical analysis, filtering, format conversion, sorting, mate-field updating (fixmate), and duplicate marking before being used in downstream analyses such as variant calling~\cite{mckenna2010gatk}.
 In typical analysis workflows, large BAM files may therefore be read, reorganized, and rewritten multiple times.
 Efficient BAM/SAM processing is consequently important for maintaining the throughput of large-scale genomic analysis.
 
 SAMtools and HTSlib form widely used software infrastructure for BAM/SAM processing.
 SAMtools provides utilities for operations such as format conversion, sorting, indexing, and duplicate marking, while HTSlib provides the underlying library support for alignment-file I/O~\cite{danecek2021samtools,bonfield2021htslib}.
+% Several tools have targeted the acceleration of specific BAM operations.
+% Sambamba employs multithreaded processing for common alignment-file operations~\cite{tarasov2015sambamba}, while quickBAM provides parallel access to sorted and indexed BAM files~\cite{pitman2023quickbam}.
+% RabbitBAM focuses on general-purpose BAM I/O on multicore CPU platforms and improves parallel processing through pre-parsing, parallel parsing, memory pools, and lock-free queues~\cite{yan2025rabbitbam}.
+% These efforts demonstrate the potential of parallel processing for accelerating BAM operations.
+% However, these tools do not directly address how to exploit heterogeneous many-core architectures or coordinate BAM operations that require global ordering and cross-rank state management.
 Several tools have targeted the acceleration of specific BAM operations.
-Sambamba employs multithreaded processing for common alignment-file operations~\cite{tarasov2015sambamba}, while quickBAM provides parallel access to sorted and indexed BAM files~\cite{pitman2023quickbam}.
-RabbitBAM focuses on general-purpose BAM I/O on multicore CPU platforms and improves parallel processing through pre-parsing, parallel parsing, memory pools, and lock-free queues~\cite{yan2025rabbitbam}.
-These efforts demonstrate the potential of parallel processing for accelerating BAM operations.
-However, these tools do not directly address how to exploit heterogeneous many-core architectures or coordinate BAM operations that require global ordering and cross-rank state management.
+BamTools provides a C++ API and command-line toolkit for BAM management, while Sambamba and biobambam support parallel alignment-file operations, including sorting, collation, and duplicate marking~\cite{barnett2011bamtools,tarasov2015sambamba,tischler2014biobambam}.
+quickBAM provides parallel access to sorted and indexed BAM files~\cite{pitman2023quickbam}, while RabbitBAM focuses on general-purpose BAM I/O on multicore CPU platforms and improves parallel processing through pre-parsing, parallel parsing, memory pools, and lock-free queues~\cite{yan2025rabbitbam}.
+Distributed frameworks have also been developed for sequencing-data processing: Hadoop-BAM supports BAM manipulation in Hadoop, while ADAM provides a scalable genomics pipeline based on Spark and Parquet~\cite{niemenmaa2012hadoopbam,nothaft2015adam}.
+These efforts demonstrate the potential of parallel and distributed processing for accelerating genomic data workflows.
+However, they do not address the combined challenge of exploiting Sunway's heterogeneous MPE--CPE architecture while supporting BAM operations with diverse cross-rank dependencies.
 
 The Sunway SW26010-Pro processor adopts a heterogeneous many-core architecture and comprises multiple Core Groups (CGs), each containing one Management Processing Element (MPE) and 64 Compute Processing Elements (CPEs).
 The CPEs are organized into an 8 $\times$ 8 array, with each CPE equipped with 256 KB of Local Data Memory (LDM).
-Hardware-supported Direct Memory Access (DMA) facilitates data transfers between the MPE and CPEs, while Remote Memory Access (RMA) enables data exchange among CPEs~\cite{zhu2021sunway}.
+Hardware-supported Direct Memory Access (DMA) facilitates data transfers between the MPE and CPEs, while Remote Memory Access (RMA) enables data exchange among CPEs~\cite{zhu2021sunway,cao2022sunwaygraph}.
 This architecture exposes complementary forms of parallelism: the CPE array can accelerate computation-intensive operations such as Blocked GNU Zip Format (BGZF) decompression, record parsing, serialization, and compression, while DMA supports batch-oriented data transfers between MPE main memory and CPE local memories.
-Furthermore, multiple CGs can cooperate through MPI, providing a basis for distributed processing of large BAM datasets.
+Furthermore, multiple CGs can cooperate through MPI, providing a basis for distributed processing of large BAM datasets~\cite{lin2023sunwayhpl}.
 Previous applications, including SWQC and SWBWA, have demonstrated the effectiveness of CPE-level parallelism and MPE--CPE cooperation in bioinformatics applications on this architecture~\cite{yan2025swqc,yan2026swbwa}.
 Nevertheless, general-purpose BAM/SAM processing remains challenging because it involves not only data-parallel I/O operations but also operation-specific dependencies and coordination across MPI ranks.
 
 Efficient BAM/SAM processing on Sunway presents two main challenges.
 First, conventional record-oriented processing must be adapted to the heterogeneous MPE--CPE architecture without excessive scheduling and data movement overhead.
 Second, BAM operations exhibit diverse data dependencies, requiring global data reorganization or cross-rank coordination for operations such as sorting, collation, and duplicate marking.
-
 To address these challenges, we develop SWBAM, a library and application suite for fast and scalable BAM/SAM processing on Sunway. 
 The library provides four reusable BAM/SAM read/write operations organized around a common batch-based MPE–CPE execution model, while applications implement operation-specific processing algorithms. 
 The main contributions are as follows:
 \begin{itemize}
-    \item We design a reusable BAM/SAM processing library with distributed input partitioning, output assembly, and four reusable operations for BAM/SAM reading and writing, providing common infrastructure for diverse BAM/SAM tasks.
+    % \item We design a reusable BAM/SAM processing library with distributed input partitioning, output assembly, and four reusable operations for BAM/SAM reading and writing, providing common infrastructure for diverse BAM/SAM tasks.
+    \item We design a reusable BAM/SAM processing library for the Sunway heterogeneous many-core architecture, with distributed input partitioning, output assembly, and four reusable BAM/SAM read/write operations.
     \item We develop a common batch-based MPE–CPE execution model for the four BAM/SAM read/write operations, overlapping MPE-side I/O with CPE computation. 
     The model employs operation-specific CPE kernels, with record-level processing fused into BAM decompression and parsing, and BAM serialization fused with compression, reducing scheduling overhead and intermediate data movement.
-    \item We develop applications built on the library for statistics, filtering, and format conversion, and implement operation-specific cross-rank algorithms for coordinate sorting, QNAME collation, mate-field updating, and duplicate marking. These algorithms address the distinct data-redistribution and coordination requirements of the four operations, which are integrated into a complete four-stage deduplication workflow.
+    % \item We develop applications built on the library for statistics, filtering, and format conversion, and implement operation-specific cross-rank algorithms for coordinate sorting, QNAME collation, mate-field updating, and duplicate marking. These algorithms address the distinct data-redistribution and coordination requirements of the four operations, which are integrated into a complete four-stage deduplication workflow.
+    \item We develop applications built on the library for rank-local operations including statistics, filtering, and format conversion, and implement cross-rank algorithms for coordinate sorting, QNAME collation, fixmate, and duplicate marking. These four algorithms address the distinct data-redistribution and coordination requirements of their respective tasks and are integrated into a complete four-stage deduplication workflow.
 \end{itemize}
 
 \section{Methods}
@@ -136,7 +146,7 @@ All four operations follow a common batch-based MPE--CPE execution model, with o
 
 \subsubsection{BAM/SAM Reading}
 For BAM reading, SWBAM first partitions the input file among MPI ranks.
-The root rank scans the BGZF data region to construct an index of block offsets and compressed sizes.
+The root rank scans the BGZF data region to construct an index of block offsets and compressed sizes~\cite{li2011tabix}.
 To reduce small file reads, it scans successive BGZF headers within an 8-MiB input buffer.
 The index is then broadcast to all ranks, which are assigned contiguous ranges containing approximately equal numbers of BGZF blocks.
 Each rank reads its assigned blocks using POSIX I/O or MPI-IO.
@@ -218,7 +228,8 @@ Applications that need to retain records across batches instead store them in lo
 \end{figure}
 
 \subsection{Applications Built on the SWBAM Library}
-SWBAM provides applications for common BAM/SAM operations using the four reusable read/write operations under the batch-based MPE--CPE execution model described above.
+% SWBAM provides applications for common BAM/SAM operations using the four reusable read/write operations under the batch-based MPE--CPE execution model described above.
+SWBAM applications use the four reusable BAM/SAM read/write operations, which follow the batch-based MPE--CPE execution model.
 These applications differ mainly in their data dependencies and the extent of coordination required across MPI ranks.
 We first describe operations that process records independently within individual ranks, followed by operations that require record redistribution or cross-rank coordination.
 
@@ -510,21 +521,23 @@ MPI initialization and finalization introduce a nearly constant overhead of appr
 To further examine the scalability of the SWBAM library, we also report processing time excluding MPI initialization and finalization.
 For both SAMtools and RabbitBAM, we measure the wall-clock time of the entire execution.
 Unless otherwise stated, all reported runtimes and speedups are based on end-to-end measurements.
-Sunway uses a shared file system with OS-managed caching, while AMD uses buffered I/O on a local ext4 NVMe SSD; neither platform clears the page cache between repetitions. 
-A separate sequential-I/O microbenchmark measured median read/write bandwidths of 3.27/2.82 GB/s on Sunway and 5.36/1.19 GB/s on AMD, reflecting differences in the complete platform configurations.
-
+The page cache was cleared before each repetition on both platforms.
+% Sunway uses a shared file system with OS-managed caching, while AMD uses buffered I/O on a local ext4 NVMe SSD; neither platform clears the page cache between repetitions. 
+% A separate sequential-I/O microbenchmark measured median read/write bandwidths of 3.27/2.82 GB/s on Sunway and 5.36/1.19 GB/s on AMD, reflecting differences in the complete platform configurations.
 For each dataset and benchmark, we evaluate different worker-thread counts for SAMtools and tune the decompression and compression thread counts, CPU affinity, and memory placement for RabbitBAM.
 Each baseline uses the configuration that achieves the lowest median runtime across repeated runs.
 All experiments were repeated three times, and the median runtime is reported.
 All BAM files are written at compression level~1.
 For QNAME collation, SWBAM uses 66 logical hash bins, while SAMtools uses 66 temporary bins (\texttt{-n 66}).
 For duplicate marking, both SWBAM and SAMtools use a maximum expected read length of 300~bp.
-
-We validate the results of SWBAM against those of SAMtools across all three datasets.
-SWBAM produces identical record counts and operation-specific statistics.
-For operations that generate output files, the record contents and auxiliary tags also match those produced by SAMtools, accounting for operation-specific differences in record order.
-Header comparisons exclude the \texttt{@PG} entries, which contain program-specific information.
-For duplicate marking, SWBAM produces identical duplicate flags to those of SAMtools.
+% We validate the results of SWBAM against those of SAMtools across all three datasets.
+% SWBAM produces identical record counts and operation-specific statistics.
+% For operations that generate output files, the record contents and auxiliary tags also match those produced by SAMtools, accounting for operation-specific differences in record order.
+% Header comparisons exclude the \texttt{@PG} entries, which contain program-specific information.
+% For duplicate marking, SWBAM produces identical duplicate flags to those of SAMtools.
+For correctness validation, BAM outputs from SWBAM and SAMtools were converted to SAM before comparison.
+The SAM outputs matched except for program-specific \texttt{@PG} entries.
+For operations allowing different record orders, record multisets were compared, and the corresponding ordering or grouping constraints were verified separately.
 
 \subsection{Performance of the SWBAM Library}
 We evaluate the BAM I/O library using two benchmarks: read-only record counting and unfiltered read-and-write processing. The read-only benchmark includes BGZF decompression, BAM parsing into reusable \texttt{bam1\_t} objects, and record counting. The read-and-write benchmark additionally organizes, serializes, and compresses all records to generate a complete BAM file. Fig.~\ref{fig:library-io} presents throughput for both processing and end-to-end execution.
@@ -550,19 +563,6 @@ The left column reports end-to-end throughput, including MPI initialization and 
 Throughput is calculated as $N/(10^6 T)$ in millions of records per second, where $N$ is the number of input BAM records and $T$ is the runtime measured over the corresponding interval.}
 \label{fig:library-io}
 \end{figure}
-
-For a single-node performance comparison, we evaluate SWBAM using six CGs on one Sunway node against SAMtools and RabbitBAM on the 128-core x86 server (Table~\ref{tab:library-io-comparison}).
-In terms of end-to-end performance, SWBAM outperforms SAMtools across all three datasets, achieving speedups of 1.12--1.93$\times$ for the read-only benchmark and 1.77--2.19$\times$ for the read-and-write benchmark.
-Compared with RabbitBAM, the corresponding speedups are 0.64--1.24$\times$ and 1.16--1.82$\times$, respectively.
-Although RabbitBAM is faster in the read-only benchmark on D1 and D3, SWBAM consistently outperforms both baselines in the read-and-write benchmark across all three datasets.
-
-The relatively modest end-to-end speedups for the read-only benchmark are largely attributable to the fixed overhead of MPI initialization and finalization, which accounts for a substantial fraction of the SWBAM runtime.
-When this overhead is excluded from SWBAM runtimes, SWBAM is 3.82--4.35$\times$ faster than SAMtools and 2.44--3.34$\times$ faster than RabbitBAM for the read-only benchmark.
-For the read-and-write benchmark, the corresponding speedups are 2.77--3.41$\times$ and 1.72--3.26$\times$.
-These results highlight the efficiency of SWBAM's parallel BAM I/O operations on a single Sunway node.
-Unlike SAMtools, which retains record traversal on a main thread, SWBAM distributes record traversal and processing across MPI ranks and CPEs.
-Compared with RabbitBAM, SWBAM avoids intermediate record-block assembly during reading and fuses serialization and compression within a single CPE kernel during writing.
-These optimizations reduce intermediate data movement and enable parallel execution across a larger portion of the BAM I/O path.
 
 \begin{table}[!t]
 \centering
@@ -592,7 +592,24 @@ D3 & Read-and-write & 28.56 & 29.40 & \textbf{16.15} & 1.77 & 1.82 \\
 \end{tabular*}
 \end{table}
 
+For a single-node performance comparison, we evaluate SWBAM using six CGs on one Sunway node against SAMtools and RabbitBAM on the 128-core x86 server (Table~\ref{tab:library-io-comparison}).
+In terms of end-to-end performance, SWBAM outperforms SAMtools across all three datasets, achieving speedups of 1.12--1.93$\times$ for the read-only benchmark and 1.77--2.19$\times$ for the read-and-write benchmark.
+Compared with RabbitBAM, the corresponding speedups are 0.64--1.24$\times$ and 1.16--1.82$\times$, respectively.
+Although RabbitBAM is faster in the read-only benchmark on D1 and D3, SWBAM consistently outperforms both baselines in the read-and-write benchmark across all three datasets.
+
+The relatively modest end-to-end speedups for the read-only benchmark are largely attributable to the fixed overhead of MPI initialization and finalization, which accounts for a substantial fraction of the SWBAM runtime.
+When this overhead is excluded from SWBAM runtimes, SWBAM is 3.82--4.35$\times$ faster than SAMtools and 2.44--3.34$\times$ faster than RabbitBAM for the read-only benchmark.
+For the read-and-write benchmark, the corresponding speedups are 2.77--3.41$\times$ and 1.72--3.26$\times$.
+These results highlight the efficiency of SWBAM's parallel BAM I/O operations on a single Sunway node.
+Unlike SAMtools, which retains record traversal on a main thread, SWBAM distributes record traversal and processing across MPI ranks and CPEs.
+% Compared with RabbitBAM, SWBAM avoids intermediate record-block assembly during reading and fuses serialization and compression within a single CPE kernel during writing.
+% These optimizations reduce intermediate data movement and enable parallel execution across a larger portion of the BAM I/O path.
+Compared with RabbitBAM, SWBAM integrates record-level processing into BAM parsing and fuses serialization and compression within a single CPE kernel during writing.
+These optimizations reduce intermediate data movement and kernel-launch overhead, enabling parallel execution across a larger portion of the BAM I/O path.
+
 \subsection{Performance of SWBAM Applications}
+The application benchmarks compare SWBAM on a single Sunway node, using six MPI ranks and all six CGs (384 CPEs), with SAMtools 1.20 on a 128-core AMD EPYC server.
+This represents a node-to-node performance comparison.
 \subsubsection{Rank-Local BAM/SAM Operations}
 Table~\ref{tab:streaming-bam} compares SWBAM and SAMtools for flag statistics, MAPQ filtering, and format conversion. SWBAM achieves lower end-to-end runtimes in all twelve comparisons, with speedups ranging from 1.03$\times$ to 4.61$\times$. 
 The performance gains vary with the amount of record processing and output generation required by each operation.
@@ -695,6 +712,25 @@ Exact partitioning balances the number of records assigned to each destination r
 Furthermore, CPEs extract sorting keys directly from decompressed BAM data, allowing local sorting to operate on compact metadata without constructing individual \texttt{bam1\_t} objects.
 Notably, SWBAM achieves its largest sorting speedup of 3.32$\times$ on D2 in external-memory mode, reducing the runtime from 520.79 to 157.09~s.
 
+\begin{table}[!t]
+\centering
+\caption{End-to-end runtime comparison of the four-stage deduplication workflow.}
+\label{tab:dedup-workflow}
+\footnotesize
+\setlength{\tabcolsep}{3pt}
+\begin{tabular*}{\columnwidth}{@{\extracolsep{\fill}}llrrr@{}}
+\toprule
+& & \multicolumn{2}{c}{Runtime (s)} & \\
+\cmidrule(lr){3-4}
+Dataset & SWBAM Mode & SAMtools & SWBAM & Speedup ($\times$) \\
+\midrule
+D1 & In-memory       & 597.46  & \textbf{221.49} & 2.70 \\
+D2 & External-memory & 1316.23 & \textbf{551.76} & 2.39 \\
+D3 & In-memory       & 585.49  & \textbf{257.62} & 2.27 \\
+\bottomrule
+\end{tabular*}
+\end{table}
+
 For QNAME collation, SWBAM achieves speedups of 2.42--2.58$\times$ in in-memory mode and 2.67$\times$ in external-memory mode.
 While SAMtools writes records to compressed temporary bins before reading and sorting each bin, both modes of SWBAM benefit from the distribution of logical QNAME bins across MPI ranks and parallel record redistribution and merging.
 Together with the coordinate sorting results, these findings demonstrate the effectiveness of SWBAM's distributed reordering algorithms under different memory constraints.
@@ -718,32 +754,27 @@ To evaluate the overall performance gains, we compare the total runtime of the f
 For both tools, we report the median total runtime from three complete workflow runs, rather than the sum of the standalone stage medians.
 SWBAM achieves end-to-end speedups of 2.70$\times$, 2.39$\times$, and 2.27$\times$ over SAMtools on D1, D2, and D3, respectively, demonstrating consistent performance improvements for the complete workflow.
 
-\begin{table}[!t]
-\centering
-\caption{End-to-end runtime comparison of the four-stage deduplication workflow.}
-\label{tab:dedup-workflow}
-\footnotesize
-\setlength{\tabcolsep}{3pt}
-\begin{tabular*}{\columnwidth}{@{\extracolsep{\fill}}llrrr@{}}
-\toprule
-& & \multicolumn{2}{c}{Runtime (s)} & \\
-\cmidrule(lr){3-4}
-Dataset & SWBAM Mode & SAMtools & SWBAM & Speedup ($\times$) \\
-\midrule
-D1 & In-memory       & 597.46  & \textbf{221.49} & 2.70 \\
-D2 & External-memory & 1316.23 & \textbf{551.76} & 2.39 \\
-D3 & In-memory       & 585.49  & \textbf{257.62} & 2.27 \\
-\bottomrule
-\end{tabular*}
-\end{table}
+We further estimate the computing-resource cost per workflow run using $0.08$ RMB per x86 core-hour and an estimated $0.30$ RMB per Sunway CG-hour, assuming full-node allocation (128 x86 cores and six CGs).
+Under these assumptions, SWBAM reduces the estimated computing-resource cost by 93.5\%, 92.6\%, and 92.3\% on D1, D2, and D3, respectively, compared with SAMtools.
+Overall, using SWBAM on Sunway provides a cost-effective means of accelerating the complete deduplication workflow, achieving shorter runtimes at substantially lower computing-resource costs.
 
 \section{Conclusions}
-This work presents SWBAM, a reusable BAM/SAM I/O library and application suite for the Sunway heterogeneous many-core architecture. Its four read/write operations follow a common batch-based MPE--CPE execution model, while the application suite supports rank-local operations and four cross-rank operations integrated into a complete deduplication workflow.
-Across three human and mouse datasets, SWBAM achieves 90\%--96\% processing-phase parallel efficiency when scaling from 1 to 12 CGs. Compared with SAMtools on a 128-core AMD EPYC server, SWBAM achieves end-to-end speedups of 1.03--4.61$\times$ for rank-local operations, 1.33--3.32$\times$ for cross-rank operations, and 2.27--2.70$\times$ for the complete deduplication workflow. Future work will focus on reducing cross-rank communication in duplicate marking and MPI overhead for short-running operations.
+% This work presents SWBAM, a reusable BAM/SAM I/O library and application suite for the Sunway heterogeneous many-core architecture. Its four read/write operations follow a common batch-based MPE--CPE execution model, while the application suite supports rank-local operations and four cross-rank operations integrated into a complete deduplication workflow.
+% Across three human and mouse datasets, SWBAM achieves 90\%--96\% processing-phase parallel efficiency when scaling from 1 to 12 CGs. Compared with SAMtools on a 128-core AMD EPYC server, SWBAM achieves end-to-end speedups of 1.03--4.61$\times$ for rank-local operations, 1.33--3.32$\times$ for cross-rank operations, and 2.27--2.70$\times$ for the complete deduplication workflow. Future work will focus on reducing cross-rank communication in duplicate marking and MPI overhead for short-running operations.
+This work presents SWBAM, a reusable BAM/SAM processing library and application suite for the Sunway heterogeneous many-core architecture.
+The library organizes its four reusable read/write operations around a common batch-based MPE--CPE execution model, with CPE kernels that fuse record-level processing with BAM decompression and parsing, and serialization with compression.
+At the application level, MPI-based algorithms address global ordering and cross-rank dependencies, enabling rank-local and distributed operations to be integrated into a complete deduplication workflow.
+Experiments demonstrate the scalability of SWBAM across multiple CGs and its competitive node-level performance relative to a 128-core x86 server, while workflow-level analysis further indicates substantially lower estimated computing-resource costs on Sunway.
+Overall, SWBAM brings heterogeneous on-node parallelism and distributed coordination together to support efficient end-to-end BAM/SAM processing on Sunway.
+Future work will focus on reducing cross-rank communication in duplicate marking and MPI overhead for short-running operations.
 
 \section*{Acknowledgments}
-The authors used AI to assist with code development and manuscript writing.
-All AI-assisted content was reviewed and verified by the authors.
+% The authors used AI to assist with code development and manuscript writing.
+% All AI-assisted content was reviewed and verified by the authors.
+% The authors used OpenAI Codex to assist with software implementation, debugging, and optimization; benchmark and validation script development; performance analysis; and figure preparation.
+% Codex was also used to assist with manuscript drafting, translation, language editing, and structural revision.
+% All AI-assisted code, scripts, analyses, figures, and text were reviewed and verified by the authors, who take full responsibility for the software, reported results, and final manuscript.
+OpenAI Codex and ChatGPT, using GPT-6 series models, were used to assist with software development, experimental analysis, and manuscript preparation. All AI-assisted contributions were reviewed and verified by the authors, who take full responsibility for the software, reported results, and final manuscript.
 
 \bibliographystyle{unsrt}
 \bibliography{ref}
